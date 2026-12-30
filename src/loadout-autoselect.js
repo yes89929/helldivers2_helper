@@ -20,21 +20,28 @@ export const ACTIONS = {
 }
 
 // 제외 목록을 반영한 격자 맵을 만든다.
+// scannedStratagem ({ cols, tabs, items })가 주어지면 하드코딩 격자 대신 실측 순서를 우선 사용한다.
 // 반환: { itemMap: Map<name,{group,row,col}>, groupItemCounts: number[], totalTabs }
-export function buildItemMap(disabled = new Set()) {
-  const colCount = STRATAGEM_GRID_COLS
+export function buildItemMap(disabled = new Set(), scannedStratagem = null) {
+  const useScanned = scannedStratagem && Array.isArray(scannedStratagem.tabs) && scannedStratagem.tabs.length > 0 && scannedStratagem.items
+  const colCount = useScanned ? (scannedStratagem.cols || STRATAGEM_GRID_COLS) : STRATAGEM_GRID_COLS
+  const tabs = useScanned ? scannedStratagem.tabs : STRATAGEM_GRID_TABS
+  const source = useScanned ? scannedStratagem.items : STRATAGEM_GRID
   const itemMap = new Map()
   const groupItemCounts = []
   let group = 0
-  for (const tab of STRATAGEM_GRID_TABS) {
-    const items = (STRATAGEM_GRID[tab] || []).filter(name => !disabled.has(name))
+  for (const tab of tabs) {
+    const rawItems = source[tab] || []
+    const items = useScanned ? rawItems : rawItems.filter(name => !disabled.has(name))
     if (items.length === 0) continue // 비어 있는 탭은 인게임에도 없다고 가정 (참조 GroupBy 동작)
     for (let i = 0; i < items.length; i++) {
-      itemMap.set(items[i], {
-        group,
-        row: Math.floor(i / colCount),
-        col: i % colCount,
-      })
+      if (items[i] && items[i] !== '__dummy__') {
+        itemMap.set(items[i], {
+          group,
+          row: Math.floor(i / colCount),
+          col: i % colCount,
+        })
+      }
     }
     groupItemCounts.push(items.length)
     group++
@@ -86,11 +93,12 @@ async function moveToTarget(cur, target, ctx, tap, sleep, settleMs) {
 export async function runStratagemAutoSelect({
   selectedNames = [],
   disabled = new Set(),
+  scannedStratagem = null,
   tap,
   sleep,
   settleMs = 250,
 }) {
-  const { itemMap, groupItemCounts, totalTabs, colCount } = buildItemMap(disabled)
+  const { itemMap, groupItemCounts, totalTabs, colCount } = buildItemMap(disabled, scannedStratagem)
   const ctx = { groupItemCounts, totalTabs, colCount }
 
   // 격자에 존재(=보유, 비-임무)하는 항목만, 최대 4개

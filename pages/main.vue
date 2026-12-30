@@ -212,9 +212,29 @@
               <input class="input" type="number" min="30" max="100" v-model="_autoselect_input_delay"/>
             </div>
             <div class="option">
+              <div class="meta">
+                <div class="deco"/>
+                <div class="name">보유 목록 스캔 단축키</div>
+              </div>
+              <div class="shortcut" @click="f_set_key('scan_loadout', '보유 목록 스캔 단축키')">{{ f_get_key_string(_bindkeys.scan_loadout) || '미설정' }}</div>
+            </div>
+            <div class="option" v-if="_scan_summary || _scan_status.message">
+              <div class="meta">
+                <div class="deco"/>
+                <div class="name">스캔 상태</div>
+              </div>
+              <div class="button" v-if="_scan_summary" @click="f_clear_scanned_grid">초기화</div>
+            </div>
+            <div class="option" v-if="_scan_summary || _scan_status.message">
+              <div class="description" :style="{ width: '100%' }">
+                <div v-if="_scan_status.message">{{ _scan_status.message }}</div>
+                <div v-if="_scan_summary">실측 저장됨: {{ _scan_summary }}</div>
+              </div>
+            </div>
+            <div class="option">
               <div class="description" :style="{ width: '100%' }">
                 로드아웃(장비구성) 화면에서 스트라타젬 슬롯에 커서를 둔 뒤 단축키를 누르면 구성한 스트라타젬(앞 4개)을 자동 선택합니다.
-                <b>미보유 스트라타젬은 좌측 목록에서 우클릭해 제외</b>해야 정확히 동작하며, 게임 텍스트 언어는 한국어 기준입니다.
+                <b>장비/스트라타젬 선택 창을 연 상태에서 스캔 단축키를 누르면</b> 보유 항목과 실제 격자 순서를 자동 인식합니다. (게임 텍스트 언어는 한국어 기준)
               </div>
             </div>
           </div>
@@ -811,6 +831,29 @@ const f_isSelected = stratagem => {
 /* ===== 미보유(자동 장착 제외) 스트라타젬 ===== */
 // 인게임 격자에서 미보유 항목을 빼야 좌표가 일치하므로, 우클릭으로 제외 목록을 관리한다.
 const _disabled_items = ref([])
+ipcRenderer.on('disabled_items', v => {
+  if (Array.isArray(v)) _disabled_items.value = v
+})
+const _scanned_grid = ref({})
+const _scan_status = ref({ state: 'idle', message: '' })
+ipcRenderer.on('scanned_grid', v => {
+  if (v && typeof v === 'object') _scanned_grid.value = v
+})
+ipcRenderer.on('scan_status', v => {
+  if (v && typeof v === 'object') _scan_status.value = v
+})
+const _scan_summary = computed(() => {
+  const labels = { armor: '방어구', primary: '주무기', secondary: '보조무기', throwable: '투척무기', stratagem: '스트라타젬' }
+  const parts = []
+  for (const k of ['armor', 'primary', 'secondary', 'throwable', 'stratagem']) {
+    const cnt = _scanned_grid.value?.[k]?.flat?.length
+    if (cnt) parts.push(`${labels[k]} ${cnt}`)
+  }
+  return parts.join(', ')
+})
+const f_clear_scanned_grid = () => {
+  ipcRenderer.send('clear_scanned_grid')
+}
 // 마우스 호버 툴팁용 표시 이름. 한국어 이름이 없으므로 코드+영문명(예: "MG-43 Machine Gun")으로 표기.
 const f_stratagem_label = (stratagem) => {
   if (!stratagem) return ''
@@ -1362,6 +1405,7 @@ const _bindkeys = ref({
   autokey_sub2: 'MBUTTON',
   record: 'F1',
   autoselect: null,
+  scan_loadout: null,
 })
 
 ipcRenderer.on('initSettings', v => {
@@ -1404,6 +1448,7 @@ ipcRenderer.on('initSettings', v => {
   _displaylength.value = v.displaylength
   if (Array.isArray(v.presets)) _presets.value = v.presets
   if (Array.isArray(v.disabledItems)) _disabled_items.value = v.disabledItems
+  if (v.scannedGrid && typeof v.scannedGrid === 'object') _scanned_grid.value = v.scannedGrid
   if (v.autoselect_enabled !== undefined) _autoselect_enabled.value = v.autoselect_enabled
   if (v.autoselect_input_delay !== undefined) _autoselect_input_delay.value = v.autoselect_input_delay
   if (v.ocrEngine) _ocr_engine.value = v.ocrEngine

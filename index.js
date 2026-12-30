@@ -1,7 +1,10 @@
 import { MoveMouse, Key, keyboard, getForegroundWindowHWND, getWindowText, getWindowRect, KeyPress, KeyRelease, KeyPressAndRelease, TapKey, MouseLeftClick, MouseRightClick, windowFocus, sendText, MouseLeftPress, MouseLeftRelease, MouseRightPress, MouseRightRelease, GetMousePosition, captureScreen } from './src/user32.js'
-import { runStratagemAutoSelect } from './src/loadout-autoselect.js'
-import { runEquipmentAutoSelect } from './src/loadout-equipment-autoselect.js'
-import { startOcrHelper, ocrCurrentItem, stopOcrHelper, getEngine, ocrCooldowns, isOcrRunning } from './src/loadout-ocr.js'
+import { runStratagemAutoSelect, buildItemMap as buildStratagemItemMap } from './src/loadout-autoselect.js'
+import { runEquipmentAutoSelect, ocrCandidates as equipOcrCandidates } from './src/loadout-equipment-autoselect.js'
+import { EQUIPMENT_GRID, EQUIPMENT_SLOTS } from './src/loadout-equipment-grid.js'
+import { STRATAGEM_GRID } from './src/loadout-grid.js'
+import { scanCurrentLoadoutPanel } from './src/loadout-scanner.js'
+import { startOcrHelper, ocrCurrentItem, ocrStratagemItem, ocrTabName, ocrCursorCol, stopOcrHelper, getEngine, ocrCooldowns, isOcrRunning } from './src/loadout-ocr.js'
 import { detectOneOcr } from './src/oneocr-detect.js'
 import { STRATAGEM_NAMES_KR } from './src/stratagem-names-kr.js'
 import { app, BrowserWindow, protocol, net, ipcMain, Notification, Menu, dialog, shell, desktopCapturer, screen, clipboard } from 'electron'
@@ -101,6 +104,7 @@ let keyBinds = {
   autokey_sub2: 'MBUTTON',
   record: 'F1',
   autoselect: null,
+  scan_loadout: null,
 }
 
 const settingPath = path.join(userdatapath, 'user.settings.json')
@@ -124,6 +128,7 @@ const saveKeySetting = () => {
     autokey_sub2: keyBinds.autokey_sub2,
     record: keyBinds.record,
     autoselect: keyBinds.autoselect,
+    scan_loadout: keyBinds.scan_loadout,
   }))
   windows['overlay'].webContents.send('keybinds', keyBinds)
 
@@ -153,6 +158,23 @@ const saveDisabledItems = () => {
 ipcMain.on('disabled_items', (_, array) => {
   disabledItems = Array.isArray(array) ? array : []
   saveDisabledItems()
+})
+
+// 로드아웃 자동 스캔 결과 저장소: { armor?, primary?, secondary?, throwable?, stratagem? } → { cols, tabs, items, flat, scannedAt }
+const scannedGridPath = path.join(userdatapath, 'user.settings.scanned-grid.json')
+let scannedGrid = {}
+const saveScannedGrid = () => {
+  try {
+    fs.writeFileSync(scannedGridPath, JSON.stringify(scannedGrid))
+  } catch (e) {
+    console.error('스캔 데이터 저장 실패:', e)
+  }
+}
+ipcMain.on('clear_scanned_grid', () => {
+  scannedGrid = {}
+  saveScannedGrid()
+  try { windows.main?.webContents.send('scanned_grid', scannedGrid) } catch {}
+  try { windows.main?.webContents.send('scan_status', { state: 'idle', message: '스캔 데이터를 초기화했습니다.' }) } catch {}
 })
 
 // 자동 장착 설정
@@ -546,6 +568,7 @@ if (fs.existsSync(keysettingPath)) {
   if (keyBinds.autokey_sub2) keyBinds['autokey_sub2'] = keyBindsRead.autokey_sub2
   if (keyBinds.record) keyBinds['record'] = keyBindsRead.record
   if (keyBindsRead.autoselect !== undefined) keyBinds['autoselect'] = keyBindsRead.autoselect
+  if (keyBindsRead.scan_loadout !== undefined) keyBinds['scan_loadout'] = keyBindsRead.scan_loadout
 }
 if (fs.existsSync(presetsPath)) {
   try {
@@ -561,6 +584,14 @@ if (fs.existsSync(disabledItemsPath)) {
     if (Array.isArray(disabledRead)) disabledItems = disabledRead
   } catch (e) {
     console.error('제외 목록 로드 실패:', e)
+  }
+}
+if (fs.existsSync(scannedGridPath)) {
+  try {
+    const scannedRead = JSON.parse(fs.readFileSync(scannedGridPath, 'utf8'))
+    if (scannedRead && typeof scannedRead === 'object' && !Array.isArray(scannedRead)) scannedGrid = scannedRead
+  } catch (e) {
+    console.error('스캔 데이터 로드 실패:', e)
   }
 }
 
@@ -1235,6 +1266,11 @@ const createMainWindow = () => {
         if (state) runAutoSelect()
         return
       }
+      // 보유 장비/스트라타젬 스캔 단축키: 현재 열린 선택 패널을 순회하며 실측 순서/보유 목록을 저장
+      if (keyBinds['scan_loadout'] && key == keyBinds['scan_loadout']) {
+        if (state) runLoadoutScan()
+        return
+      }
       if (key == keyBinds['reload'] && state) {
         weapon_used[lastusedweapon] = 0
       }
@@ -1782,6 +1818,7 @@ const createMainWindow = () => {
         await runEquipmentAutoSelect({
           equipment: equipmentsets,
           disabled: new Set(disabledItems),
+          scannedGrid,
           tap,
           ocr: (candidates) => ocrCurrentItem(candidates),
           sleep,
@@ -1793,6 +1830,7 @@ const createMainWindow = () => {
         await runStratagemAutoSelect({
           selectedNames: names,
           disabled: new Set(disabledItems),
+          scannedStratagem: scannedGrid?.stratagem || null,
           tap,
           sleep,
           settleMs: 250,
@@ -1802,6 +1840,137 @@ const createMainWindow = () => {
       console.error('자동선택 실패:', e)
     } finally {
       autoSelecting = false
+      dynamic_interval_stopper = false
+    }
+  }
+
+  // 현재 열린 로드아웃 선택 화면(방어구/주무기/보조무기/투척무기/스트라타젬)을 자동 순회 스캔.
+  const SLOT_LABELS = { armor: '방어구', primary: '주 무기', secondary: '보조 무기', throwable: '투척 무기', stratagem: '스트라타젬' }
+  const STRAT_GRID_ALL = [...(STRATAGEM_GRID.attack || []), ...(STRATAGEM_GRID.supply || []), ...(STRATAGEM_GRID.defense || [])]
+  const STRAT_KR_TO_EN = {}
+  const STRAT_KR_CANDS = []
+  for (const en of STRAT_GRID_ALL) {
+    const kr = STRATAGEM_NAMES_KR[en]
+    if (kr) { STRAT_KR_TO_EN[kr] = en; STRAT_KR_CANDS.push(kr) }
+  }
+  const sendScanStatus = (state, message) => {
+    try { windows.main?.webContents.send('scan_status', { state, message }) } catch {}
+  }
+  let scanning = false
+  const runLoadoutScan = async () => {
+    if (scanning || autoSelecting) return
+    if (!focuswindowIsGame()) return
+    if (stratagemRunning || stratagemPending) return
+    scanning = true
+    dynamic_interval_stopper = true
+    try {
+      if (gameHWND) await windowFocus(gameHWND)
+      sendScanStatus('running', 'OCR 엔진 준비 중...')
+      const ocrHelperPath = path.join(isDev ? app.getAppPath() : path.join(process.resourcesPath, 'app.asar.unpacked'), 'ocr', 'hd2-ocr-helper.exe')
+      const ok = await startOcrHelper(ocrHelperPath, oneocrDir)
+      if (!ok) { sendScanStatus('error', 'OCR 엔진 초기화에 실패했습니다.'); return }
+      if (getEngine()) {
+        cooldownOcrAvailable = (getEngine() === 'ONEOCR')
+        try { windows.main?.webContents.send('ocr_engine', getEngine()) } catch {}
+      }
+
+      // 어떤 선택 화면이 열려 있는지 자동 판별 (스트라타젬 → 장비 순).
+      let targetKey = null
+      let mode = null
+      let cols = 3
+      let tabKind = 'equip'
+      let candidates = []
+      let ocrItem = (cands) => ocrCurrentItem(cands)
+      let mapName = (n) => n
+      let fullCatalog = []
+
+      const stratMatch = await ocrStratagemItem(STRAT_KR_CANDS)
+      if (stratMatch) {
+        targetKey = 'stratagem'
+        mode = 'stratagem4'
+        cols = 4
+        tabKind = 'stratagem'
+        candidates = STRAT_KR_CANDS
+        ocrItem = (cands) => ocrStratagemItem(cands)
+        mapName = (kr) => STRAT_KR_TO_EN[kr] || kr
+        fullCatalog = STRAT_GRID_ALL
+      } else {
+        for (const slot of EQUIPMENT_SLOTS) {
+          const cands = equipOcrCandidates(slot)
+          const hit = await ocrCurrentItem(cands)
+          if (hit) {
+            targetKey = slot
+            cols = EQUIPMENT_GRID[slot].cols
+            mode = cols === 2 ? 'equip2' : 'equip3'
+            tabKind = 'equip'
+            candidates = cands
+            ocrItem = (c) => ocrCurrentItem(c)
+            fullCatalog = cands
+            break
+          }
+        }
+      }
+
+      if (!targetKey) {
+        sendScanStatus('error', '현재 열린 장비/스트라타젬 선택 화면을 인식하지 못했습니다.')
+        return
+      }
+
+      sendScanStatus('running', `${SLOT_LABELS[targetKey]} 스캔 시작... (ESC 또는 창 전환으로 중단)`)
+      const tap = async (action) => {
+        const k = AUTOSELECT_KEYS[action]
+        if (!k) return
+        await TapKey(k, Math.max(30, autoselect_input_delay))
+      }
+      const shouldStop = () => !focuswindowIsGame() || !!keyboard.status['ESCAPE']
+      const res = await scanCurrentLoadoutPanel({
+        mode,
+        cols,
+        tabKind,
+        candidates,
+        mapName,
+        tap,
+        sleep,
+        ocrItem,
+        ocrCol: (m) => ocrCursorCol(m),
+        ocrTab: (k) => ocrTabName(k),
+        shouldStop,
+        settleMs: Math.max(180, autoselect_input_delay * 5),
+        onProgress: ({ tab, row, count }) => {
+          sendScanStatus('running', `${SLOT_LABELS[targetKey]} 스캔 중 (${tab} ${row + 1}행 · ${count}개)`)
+        },
+      })
+
+      if (res.aborted) {
+        sendScanStatus('aborted', `${SLOT_LABELS[targetKey]} 스캔이 중단되었습니다.`)
+        return
+      }
+      if (!res.flat.length) {
+        sendScanStatus('error', `${SLOT_LABELS[targetKey]} 항목을 인식하지 못했습니다.`)
+        return
+      }
+
+      scannedGrid[targetKey] = { cols: res.cols, tabs: res.tabs, items: res.items, flat: res.flat, scannedAt: Date.now() }
+      saveScannedGrid()
+
+      // 해당 슬롯 범위 내에서만 미보유 목록을 스캔 결과로 동기화 (다른 슬롯 설정은 유지).
+      const ownedSet = new Set(res.flat)
+      const catalogSet = new Set(fullCatalog)
+      const nextDisabled = disabledItems.filter((n) => !catalogSet.has(n))
+      for (const n of fullCatalog) {
+        if (!ownedSet.has(n)) nextDisabled.push(n)
+      }
+      disabledItems = nextDisabled
+      saveDisabledItems()
+
+      try { windows.main?.webContents.send('scanned_grid', scannedGrid) } catch {}
+      try { windows.main?.webContents.send('disabled_items', disabledItems) } catch {}
+      sendScanStatus('done', `${SLOT_LABELS[targetKey]} 스캔 완료: ${res.flat.length}개 보유`)
+    } catch (e) {
+      console.error('로드아웃 스캔 실패:', e)
+      sendScanStatus('error', `스캔 오류: ${e?.message || e}`)
+    } finally {
+      scanning = false
       dynamic_interval_stopper = false
     }
   }
@@ -2454,6 +2623,7 @@ const createMainWindow = () => {
         displaylength,
         presets,
         disabledItems,
+        scannedGrid,
         autoselect_enabled,
         autoselect_input_delay,
         autoselect_equipment_enabled,

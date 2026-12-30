@@ -117,6 +117,28 @@ internal static class Program
             return;
         }
 
+        // 스캔 테스트: `<oneocrDir> --scantest <equip3|equip2|stratagem4> <imagePath> [candsFile]`
+        if (args.Length >= 4 && args[1] == "--scantest")
+        {
+            try
+            {
+                string mode = args[2];
+                using var src = new Bitmap(args[3]);
+                bool isStrat = (mode == "stratagem4");
+                int col = DetectCursorColFromBitmap(src, mode);
+                var tabRoi = isStrat ? StratagemTabRoi : EquipTabRoi;
+                var itemRoi = isStrat ? StratagemItemRoi : EquipItemRoi;
+                using var tabBmp = CropCentered16x9(src, tabRoi.x, tabRoi.y, tabRoi.w, tabRoi.h);
+                using var itemBmp = CropCentered16x9(src, itemRoi.x, itemRoi.y, itemRoi.w, itemRoi.h);
+                string tabText = tabBmp != null ? await RecognizeBitmapText(tabBmp) : "";
+                string itemText = itemBmp != null ? await RecognizeBitmapText(itemBmp) : "";
+                Console.WriteLine($"SCANTEST[{_backend}] mode={mode} col={col} tab=\"{tabText}\" item=\"{itemText}\"");
+            }
+            catch (Exception ex) { Console.WriteLine("SCANTEST_ERR: " + ex.Message); }
+            Console.Out.Flush();
+            return;
+        }
+
         string? line;
         while ((line = Console.ReadLine()) != null)
         {
@@ -130,10 +152,28 @@ internal static class Program
                     string[] cands = line.Split('\t').Skip(1).ToArray();
                     result = MatchCooldownsFromScreen(cands);
                 }
+                else if (line.StartsWith("CURSOR_COL\t"))
+                {
+                    string mode = line.Substring("CURSOR_COL\t".Length).Trim();
+                    int col = DetectCursorColFromScreen(mode);
+                    result = col >= 0 ? col.ToString() : "";
+                }
+                else if (line.StartsWith("TAB_NAME\t"))
+                {
+                    string kind = line.Substring("TAB_NAME\t".Length).Trim();
+                    var roi = kind == "stratagem" ? StratagemTabRoi : EquipTabRoi;
+                    using var cap = CaptureCentered16x9(roi.x, roi.y, roi.w, roi.h);
+                    result = cap != null ? Clean(await RecognizeBitmapText(cap)) : "";
+                }
+                else if (line.StartsWith("STRATAGEM_ITEM\t"))
+                {
+                    string[] candidates = line.Split('\t').Skip(1).ToArray();
+                    result = await MatchItemFromScreen(candidates, StratagemItemRoi) ?? "";
+                }
                 else
                 {
                     string[] candidates = line.Split('\t');
-                    result = await MatchItemFromScreen(candidates) ?? "";
+                    result = await MatchItemFromScreen(candidates, EquipItemRoi) ?? "";
                 }
             }
             catch { result = ""; }
@@ -142,11 +182,14 @@ internal static class Program
         }
     }
 
-    private static async Task<string?> MatchItemFromScreen(string[] candidates)
-    {
-        // ── 레퍼런스 MatchItemFromScreen (Program.cs:1071-1290) 포팅 ──
-        int rectX = 890, rectY = 580, rectW = 530, rectH = 35;
+    // 1920×1080 중앙 16:9 기준 ROI (장비/스트라타젬 선택 화면).
+    private static readonly (int x, int y, int w, int h) EquipItemRoi = (890, 580, 530, 35);
+    private static readonly (int x, int y, int w, int h) EquipTabRoi = (260, 190, 450, 40);
+    private static readonly (int x, int y, int w, int h) StratagemItemRoi = (545, 405, 540, 42);
+    private static readonly (int x, int y, int w, int h) StratagemTabRoi = (148, 400, 245, 36);
 
+    private static Bitmap? CaptureCentered16x9(int rectX, int rectY, int rectW, int rectH)
+    {
         IntPtr hwnd = GetForegroundWindow();
         if (hwnd == IntPtr.Zero) return null;
 
@@ -183,10 +226,129 @@ internal static class Program
             (int)Math.Round(rectH * finalRatio));
         if (region.Width <= 0 || region.Height <= 0) return null;
 
-        using var cap = new Bitmap(region.Width, region.Height, PixelFormat.Format32bppArgb);
+        var cap = new Bitmap(region.Width, region.Height, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(cap))
             g.CopyFromScreen(region.Left, region.Top, 0, 0, cap.Size);
+        return cap;
+    }
 
+    private static Bitmap? CropCentered16x9(Bitmap src, int rectX, int rectY, int rectW, int rectH)
+    {
+        int cw = src.Width, chh = src.Height;
+        if (cw <= 0 || chh <= 0) return null;
+        double currentAspect = (double)cw / chh;
+        double targetAspect = 16.0 / 9.0;
+        double finalRatio, offsetX = 0, offsetY = 0;
+        if (currentAspect > targetAspect)
+        {
+            finalRatio = chh / 1080.0;
+            offsetX = (cw - (1920.0 * finalRatio)) / 2.0;
+        }
+        else
+        {
+            finalRatio = cw / 1920.0;
+            offsetY = (chh - (1080.0 * finalRatio)) / 2.0;
+        }
+        var region = new Rectangle(
+            (int)Math.Round(rectX * finalRatio + offsetX),
+            (int)Math.Round(rectY * finalRatio + offsetY),
+            (int)Math.Round(rectW * finalRatio),
+            (int)Math.Round(rectH * finalRatio));
+        region = Rectangle.Intersect(region, new Rectangle(0, 0, cw, chh));
+        if (region.Width <= 0 || region.Height <= 0) return null;
+        return src.Clone(region, PixelFormat.Format32bppArgb);
+    }
+
+    // 격자 영역을 열별 세로 띠로 나눠 밝은 노란 선택 테두리의 수직선 픽셀 점수가 가장 높은 열(0..cols-1) 반환.
+    private static int DetectCursorColFromScreen(string mode)
+    {
+        var (gx, gy, gw, gh, cols) = GetGridLayoutForMode(mode);
+        if (cols <= 0) return -1;
+        using var cap = CaptureCentered16x9(gx, gy, gw, gh);
+        if (cap == null) return -1;
+        return DetectCursorColInGridBitmap(cap, cols);
+    }
+
+    private static int DetectCursorColFromBitmap(Bitmap src, string mode)
+    {
+        var (gx, gy, gw, gh, cols) = GetGridLayoutForMode(mode);
+        if (cols <= 0) return -1;
+        using var cap = CropCentered16x9(src, gx, gy, gw, gh);
+        if (cap == null) return -1;
+        return DetectCursorColInGridBitmap(cap, cols);
+    }
+
+    private static (int x, int y, int w, int h, int cols) GetGridLayoutForMode(string mode) => mode switch
+    {
+        "equip3" => (195, 225, 585, 735, 3),
+        "equip2" => (195, 225, 585, 735, 2),
+        "stratagem4" => (95, 480, 350, 480, 4),
+        _ => (0, 0, 0, 0, 0)
+    };
+
+    private static int DetectCursorColInGridBitmap(Bitmap cap, int cols)
+    {
+        int w = cap.Width, h = cap.Height;
+        if (w < cols * 4 || h < 10) return -1;
+        using var bmp = cap.Clone(new Rectangle(0, 0, w, h), PixelFormat.Format32bppArgb);
+        var bd = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        int bestCol = -1, bestScore = 0;
+        try
+        {
+            int stride = Math.Abs(bd.Stride);
+            byte[] buf = new byte[stride * h];
+            Marshal.Copy(bd.Scan0, buf, 0, buf.Length);
+            double cellW = (double)w / cols;
+            int edgeBand = Math.Max(6, (int)Math.Round(cellW * 0.12));
+            for (int c = 0; c < cols; c++)
+            {
+                int x0 = (int)Math.Round(c * cellW);
+                int x1 = Math.Min(w, (int)Math.Round((c + 1) * cellW));
+                int colYellow = 0;
+                // 각 열의 좌/우 가장자리 띠에서 밝은 노란 테두리 픽셀 합계를 측정 (무기 스킨 노란 픽셀·압축 끊김 무시).
+                for (int y = 0; y < h; y++)
+                {
+                    int rowBase = y * stride;
+                    for (int x = x0; x < x1; x++)
+                    {
+                        if (x >= x0 + edgeBand && x < x1 - edgeBand) continue;
+                        int idx = rowBase + x * 4;
+                        int b = buf[idx], g = buf[idx + 1], r = buf[idx + 2];
+                        if (r > 180 && g > 165 && b < 105 && (r - b) > 90) colYellow++;
+                    }
+                }
+                if (colYellow > bestScore) { bestScore = colYellow; bestCol = c; }
+            }
+        }
+        finally { bmp.UnlockBits(bd); }
+        int minScore = Math.Max(20, (int)Math.Round(h * 0.08));
+        return bestScore >= minScore ? bestCol : -1;
+    }
+
+    private static async Task<string?> MatchItemFromScreen(string[] candidates, (int x, int y, int w, int h) roi)
+    {
+        using var cap = CaptureCentered16x9(roi.x, roi.y, roi.w, roi.h);
+        if (cap == null) return null;
+        string rawText = await RecognizeBitmapText(cap);
+
+        string cleanOCR = Clean(Repair(rawText));
+        if (string.IsNullOrEmpty(cleanOCR)) return null;
+
+        string? bestName = null;
+        double bestSim = -1.0;
+        foreach (var name in candidates)
+        {
+            string cleanDB = Clean(Repair(name));
+            int distance = GetLevenshteinDistance(cleanOCR, cleanDB);
+            double sim = 1.0 - ((double)distance / Math.Max(cleanOCR.Length, Math.Max(cleanDB.Length, 1)));
+            if (sim > bestSim) { bestSim = sim; bestName = name; }
+        }
+
+        return (bestName != null && bestSim > 0.6) ? bestName : null;
+    }
+
+    private static async Task<string> RecognizeBitmapText(Bitmap cap)
+    {
         double scale = 3.5;
         int resizedW = (int)Math.Round(cap.Width * scale);
         int resizedH = (int)Math.Round(cap.Height * scale);
@@ -285,26 +447,12 @@ internal static class Program
             if (_ocrEngine == null)
             {
                 _ocrEngine = OcrEngine.TryCreateFromLanguage(new Language("ko-KR"));
-                if (_ocrEngine == null) return null;
+                if (_ocrEngine == null) return "";
             }
             var ocrResult = await _ocrEngine.RecognizeAsync(softwareBitmap);
             rawText = ocrResult.Text ?? "";
         }
-
-        string cleanOCR = Clean(Repair(rawText));
-        if (string.IsNullOrEmpty(cleanOCR)) return null;
-
-        string? bestName = null;
-        double bestSim = -1.0;
-        foreach (var name in candidates)
-        {
-            string cleanDB = Clean(Repair(name));
-            int distance = GetLevenshteinDistance(cleanOCR, cleanDB);
-            double sim = 1.0 - ((double)distance / Math.Max(cleanOCR.Length, Math.Max(cleanDB.Length, 1)));
-            if (sim > bestSim) { bestSim = sim; bestName = name; }
-        }
-
-        return (bestName != null && bestSim > 0.6) ? bestName : null;
+        return rawText;
     }
 
     // 쿨다운 OCR: 잼 메뉴(좌하단) 영역을 캡처해 줄별로 (이름, 쿨다운 T-MM:SS)를 페어링.

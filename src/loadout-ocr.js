@@ -68,18 +68,18 @@ export function stopOcrHelper() {
   }
 }
 
-// 현재 장착된 항목 이름을 OCR로 인식. 실패/타임아웃 시 null.
-export function ocrCurrentItem(candidates) {
+// 현재 헬퍼에 한 줄 명령을 보내고 한 줄 응답을 받는다.
+function sendOcrCommand(payload, timeoutMs = CALL_TIMEOUT_MS) {
   return new Promise((resolve) => {
     if (!proc || !proc.stdin || !proc.stdin.writable) { resolve(null); return }
     const timer = setTimeout(() => {
       const i = queue.findIndex((j) => j.timer === timer)
       if (i !== -1) queue.splice(i, 1)
       resolve(null)
-    }, CALL_TIMEOUT_MS)
+    }, timeoutMs)
     queue.push({ resolve, timer })
     try {
-      proc.stdin.write((candidates || []).join('\t') + '\n')
+      proc.stdin.write(payload + '\n')
     } catch (e) {
       clearTimeout(timer)
       const i = queue.findIndex((j) => j.timer === timer)
@@ -89,37 +89,43 @@ export function ocrCurrentItem(candidates) {
   })
 }
 
+// 현재 장착된 항목 이름을 OCR로 인식. 실패/타임아웃 시 null.
+export function ocrCurrentItem(candidates) {
+  return sendOcrCommand((candidates || []).join('\t'))
+}
+
+// 스트라타젬 선택 화면에서 현재 선택된 스트라타젬 한글 이름을 OCR로 인식.
+export function ocrStratagemItem(candidates) {
+  return sendOcrCommand('STRATAGEM_ITEM\t' + (candidates || []).join('\t'))
+}
+
+// 현재 선택된 탭 헤더 텍스트(Z [탭명] C). kind: 'equip' | 'stratagem'
+export function ocrTabName(kind = 'equip') {
+  return sendOcrCommand('TAB_NAME\t' + kind)
+}
+
+// 격자에서 노란 선택 테두리가 있는 열(0..cols-1) 감지. mode: 'equip3' | 'equip2' | 'stratagem4'
+export async function ocrCursorCol(mode) {
+  const res = await sendOcrCommand('CURSOR_COL\t' + mode)
+  if (res === null || res === '') return null
+  const n = parseInt(res, 10)
+  return Number.isNaN(n) ? null : n
+}
+
 // 잼 메뉴의 쿨다운을 OCR로 인식. names=인게임 한글 잼 이름들.
 // 반환: [{ name(한글), remainMs }]. 실패/타임아웃 시 [].
 export function ocrCooldowns(names) {
-  return new Promise((resolveP) => {
-    if (!proc || !proc.stdin || !proc.stdin.writable) { resolveP([]); return }
-    const onLine = (line) => {
-      if (!line) { resolveP([]); return }
-      const rows = []
-      for (const part of String(line).split('|')) {
-        const eq = part.lastIndexOf('=')
-        if (eq <= 0) continue
-        const name = part.slice(0, eq).trim()
-        const sec = parseInt(part.slice(eq + 1), 10)
-        if (name && !Number.isNaN(sec)) rows.push({ name, remainMs: sec * 1000 })
-      }
-      resolveP(rows)
+  return sendOcrCommand('COOLDOWNS\t' + (names || []).join('\t')).then((line) => {
+    if (!line) return []
+    const rows = []
+    for (const part of String(line).split('|')) {
+      const eq = part.lastIndexOf('=')
+      if (eq <= 0) continue
+      const name = part.slice(0, eq).trim()
+      const sec = parseInt(part.slice(eq + 1), 10)
+      if (name && !Number.isNaN(sec)) rows.push({ name, remainMs: sec * 1000 })
     }
-    const timer = setTimeout(() => {
-      const i = queue.findIndex((j) => j.timer === timer)
-      if (i !== -1) queue.splice(i, 1)
-      resolveP([])
-    }, CALL_TIMEOUT_MS)
-    queue.push({ resolve: onLine, timer })
-    try {
-      proc.stdin.write('COOLDOWNS\t' + (names || []).join('\t') + '\n')
-    } catch (e) {
-      clearTimeout(timer)
-      const i = queue.findIndex((j) => j.timer === timer)
-      if (i !== -1) queue.splice(i, 1)
-      resolveP([])
-    }
+    return rows
   })
 }
 
