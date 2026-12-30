@@ -7,7 +7,7 @@ export const PATRIOTIC_ADMINISTRATION_CENTER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 1
+    index: 3
   },
   {
     code: 'APW-1',
@@ -17,7 +17,7 @@ export const PATRIOTIC_ADMINISTRATION_CENTER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 6
+    index: 8
   },
   {
     code: 'M-105',
@@ -27,7 +27,7 @@ export const PATRIOTIC_ADMINISTRATION_CENTER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 2
+    index: 4
   },
   {
     code: 'EAT-17',
@@ -37,7 +37,7 @@ export const PATRIOTIC_ADMINISTRATION_CENTER = [
     cooldown: 1000 * 70,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 18
+    index: 23
   },
   {
     code: 'GR-8',
@@ -47,7 +47,7 @@ export const PATRIOTIC_ADMINISTRATION_CENTER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 23
+    index: 31
   },
   {
     code: 'FLAM-40',
@@ -57,7 +57,7 @@ export const PATRIOTIC_ADMINISTRATION_CENTER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 11
+    index: 14
   },
   {
     code: 'AC-8',
@@ -67,7 +67,7 @@ export const PATRIOTIC_ADMINISTRATION_CENTER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 19
+    index: 24
   },
   {
     code: 'MG-206',
@@ -77,7 +77,7 @@ export const PATRIOTIC_ADMINISTRATION_CENTER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 3
+    index: 5
   },
   {
     code: 'RL-77',
@@ -87,7 +87,7 @@ export const PATRIOTIC_ADMINISTRATION_CENTER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 20
+    index: 25
   },
   {
     code: 'MLS-4X',
@@ -97,7 +97,7 @@ export const PATRIOTIC_ADMINISTRATION_CENTER = [
     cooldown: 1000 * 120,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 15
+    index: 18
   },
   {
     code: 'RS-422',
@@ -107,7 +107,7 @@ export const PATRIOTIC_ADMINISTRATION_CENTER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 4
+    index: 6
   },
   {
     code: 'FAF-14',
@@ -117,7 +117,7 @@ export const PATRIOTIC_ADMINISTRATION_CENTER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 21
+    index: 26
   },
   {
     code: 'StA-X3',
@@ -127,7 +127,7 @@ export const PATRIOTIC_ADMINISTRATION_CENTER = [
     cooldown: 1000 * 410,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 22
+    index: 28
   },
 ];
 
@@ -251,7 +251,7 @@ export const HANGER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 28
+    index: 37
   },
   {
     name: 'Eagle Smoke Strike',
@@ -288,7 +288,36 @@ export const HANGER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 36
+    index: 49
+  },
+  {
+    name: 'Eagle Gas Strike',
+    keys: ['up', 'right', 'left', 'right'],
+    icon: '/stratagems/Hangar/Eagle Gas Strike.svg',
+    cooldown: 1000 * 15,
+    takedown: 1000 * 5,
+    type: 'attack',
+    index: 19
+  },
+  {
+    code: 'M-103',
+    name: 'Supply FRV',
+    keys: ['left', 'down', 'left', 'left', 'down', 'up', 'right'],
+    icon: '/stratagems/Hangar/Supply FRV.svg',
+    cooldown: 1000 * 480,
+    takedown: 1000 * 10,
+    type: 'supply',
+    index: 48
+  },
+  {
+    code: 'M-104',
+    name: 'Incinerator FRV',
+    keys: ['left', 'down', 'right', 'left', 'down', 'up', 'up'],
+    icon: '/stratagems/Hangar/Incinerator FRV.svg',
+    cooldown: 1000 * 480,
+    takedown: 1000 * 10,
+    type: 'supply',
+    index: 50
   },
 ];
 
@@ -337,7 +366,7 @@ export const BRIDGE = [
     cooldown: 1000 * 180,
     takedown: 1000 * 10,
     type: 'defense',
-    index: 11
+    index: 12
   },
   {
     code: 'FX-12',
@@ -347,7 +376,7 @@ export const BRIDGE = [
     cooldown: 1000 * 90,
     takedown: 1000 * 10,
     type: 'defense',
-    index: 8
+    index: 9
   },
   {
     code: 'A/ARC-3',
@@ -357,7 +386,7 @@ export const BRIDGE = [
     cooldown: 1000 * 120,
     takedown: 1000 * 10,
     type: 'defense',
-    index: 12
+    index: 13
   },
   {
     code: 'E/GL-21',
@@ -367,7 +396,7 @@ export const BRIDGE = [
     cooldown: 1000 * 120,
     takedown: 1000 * 10,
     type: 'defense',
-    index: 9
+    index: 10
   },
     {
     code: 'A/GM-17',
@@ -377,7 +406,17 @@ export const BRIDGE = [
     cooldown: 1000 * 180,
     takedown: 1000 * 10,
     type: 'defense',
-    index: 17
+    index: 7
+  },
+  {
+    code: 'TD-110',
+    name: 'TD-110 Maelstrom',
+    keys: ['left', 'down', 'right', 'down', 'left', 'down', 'up', 'left', 'right'],
+    icon: '/stratagems/Bridge/TD-110 Maelstrom.svg',
+    cooldown: 1000 * 780,
+    takedown: 1000 * 15,
+    type: 'supply',
+    index: 47
   },
 ];
 
@@ -390,7 +429,7 @@ export const ENGINEERING_BAY = [
     cooldown: 1000 * 120,
     takedown: 1000 * 10,
     type: 'defense',
-    index: 15
+    index: 16
   },
   {
     code: 'B-1',
@@ -400,7 +439,7 @@ export const ENGINEERING_BAY = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 24
+    index: 33
   },
   {
     code: 'GL-21',
@@ -410,7 +449,7 @@ export const ENGINEERING_BAY = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 8
+    index: 10
   },
   {
     code: 'LAS-98',
@@ -420,7 +459,7 @@ export const ENGINEERING_BAY = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 12
+    index: 15
   },
   {
     code: 'MD-I4',
@@ -430,7 +469,7 @@ export const ENGINEERING_BAY = [
     cooldown: 1000 * 120,
     takedown: 1000 * 10,
     type: 'defense',
-    index: 16
+    index: 17
   },
   {
     code: 'AX/LAS-5',
@@ -440,7 +479,7 @@ export const ENGINEERING_BAY = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 34
+    index: 44
   },
   {
     code: 'SH-20',
@@ -450,7 +489,7 @@ export const ENGINEERING_BAY = [
     cooldown: 1000 * 240,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 30
+    index: 40
   },
   {
     code: 'ARC-3',
@@ -460,7 +499,7 @@ export const ENGINEERING_BAY = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 14
+    index: 17
   },
   {
     code: 'MD-17',
@@ -470,7 +509,7 @@ export const ENGINEERING_BAY = [
     cooldown: 1000 * 120,
     takedown: 1000 * 10,
     type: 'defense',
-    index: 13
+    index: 14
   },
   {
     code: 'LAS-99',
@@ -480,7 +519,7 @@ export const ENGINEERING_BAY = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 13
+    index: 16
   },
   {
     code: 'SH-32',
@@ -490,7 +529,7 @@ export const ENGINEERING_BAY = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 29
+    index: 38
   },
   {
     code: 'MD-8',
@@ -500,7 +539,7 @@ export const ENGINEERING_BAY = [
     cooldown: 1000 * 120,
     takedown: 1000 * 10,
     type: 'defense',
-    index: 14
+    index: 15
   },
 ];
 
@@ -533,7 +572,7 @@ export const ROBOTICS_WORKSHOP = [
     cooldown: 1000 * 180,
     takedown: 1000 * 10,
     type: 'defense',
-    index: 7
+    index: 8
   },
   {
     code: 'AX/AR-23',
@@ -543,7 +582,7 @@ export const ROBOTICS_WORKSHOP = [
     cooldown: 1000 * 300,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 33
+    index: 43
   },
   {
     code: 'A/AC-8',
@@ -583,7 +622,7 @@ export const ROBOTICS_WORKSHOP = [
     cooldown: 1000 * 600,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 38
+    index: 52
   },
   {
     code: 'EXO-49',
@@ -593,7 +632,7 @@ export const ROBOTICS_WORKSHOP = [
     cooldown: 1000 * 600,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 37
+    index: 51
   },
 ];
 
@@ -606,7 +645,7 @@ export const WARGBOUNDS = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 10
+    index: 13
   },
   {
     code: 'AX/TX-13',
@@ -616,7 +655,7 @@ export const WARGBOUNDS = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 35
+    index: 45
   },
   {
     code: 'SH-51',
@@ -626,7 +665,7 @@ export const WARGBOUNDS = [
     cooldown: 1000 * 300,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 29
+    index: 39
   },
   {
     code: 'E/AT-12',
@@ -636,7 +675,7 @@ export const WARGBOUNDS = [
     cooldown: 1000 * 180,
     takedown: 1000 * 10,
     type: 'defense',
-    index: 10
+    index: 11
   },
   {
     code: 'A/FLAM-40',
@@ -656,7 +695,7 @@ export const WARGBOUNDS = [
     cooldown: 1000 * 300,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 25
+    index: 34
   },
   {
     code: 'LIFT-860',
@@ -666,7 +705,7 @@ export const WARGBOUNDS = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 27
+    index: 36
   },
   {
     code: 'CQC-1',
@@ -676,7 +715,7 @@ export const WARGBOUNDS = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 0
+    index: 2
   }
 ]
 
@@ -776,6 +815,27 @@ export const GENERAL_STRATEGEMS = [
     type: 'general',
     index: 9
   },
+  {
+    name: 'Upload Data',
+    keys: ['left', 'right', 'up', 'up', 'up'],
+    icon: '/stratagems/General Stratagems/Upload Data.svg',
+    type: 'general',
+    index: 10
+  },
+  {
+    name: 'Hive Breaker Drill',
+    keys: ['left', 'up', 'down', 'right', 'down', 'down'],
+    icon: '/stratagems/General Stratagems/Hive Breaker Drill.svg',
+    type: 'general',
+    index: 11
+  },
+  {
+    name: 'Tectonic Drill',
+    keys: ['up', 'down', 'up', 'down', 'up', 'down'],
+    icon: '/stratagems/General Stratagems/Tectonic Drill.svg',
+    type: 'general',
+    index: 12
+  },
 ];
 
 export const CONTROL_GROUP = [
@@ -787,7 +847,7 @@ export const CONTROL_GROUP = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 26
+    index: 35
   },
   {
     code: 'PLAS-45',
@@ -797,7 +857,7 @@ export const CONTROL_GROUP = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 7
+    index: 9
   },
   {
     code: 'A/LAS-98',
@@ -820,7 +880,7 @@ export const FORCE_OF_LAW = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 32
+    index: 41
   },
 ]
 
@@ -833,7 +893,7 @@ export const DUST_DEVILS = [
     cooldown: 1000 * 180,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 17
+    index: 21
   },
   {
     code: 'EAT-700',
@@ -843,7 +903,7 @@ export const DUST_DEVILS = [
     cooldown: 1000 * 140,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 16
+    index: 20
   },
   {
     code: 'S-11',
@@ -853,7 +913,7 @@ export const DUST_DEVILS = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 5
+    index: 7
   },
 ]
 
@@ -866,7 +926,7 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 70,
     takedown: 1000 * 3,
     type: 'supply',
-    index: 103
+    index: 19
     // Fix: EAT-411 command data update by Kidokun0317
   },
   {
@@ -877,7 +937,7 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 104
+    index: 12
   },
   {
     code: 'GL-28',
@@ -887,7 +947,7 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 105
+    index: 30
   },
   {
     code: 'AX/FLAME-75',
@@ -897,7 +957,7 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 106
+    index: 42
   },
   {
     code: 'B/MD',
@@ -907,7 +967,7 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 107
+    index: 32
   },
   {
     code: 'TD-220',
@@ -917,7 +977,7 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 780,
     takedown: 1000 * 15,
     type: 'supply',
-    index: 108
+    index: 46
   },
   {
     code: 'CQC-9',
@@ -927,7 +987,7 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 109
+    index: 0
   },
   {
     code: 'CQC-20',
@@ -937,7 +997,7 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 110
+    index: 1
   },
   {
     code: 'M-1000',
@@ -947,7 +1007,7 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 111
+    index: 29
   },
   {
     code: 'B/FLAM-80',
@@ -957,7 +1017,7 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 112
+    index: 27
   },
     {
     code: 'MGX-42',
@@ -967,7 +1027,7 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 113
+    index: 22
   },
     {
     code: 'EXO-51',
@@ -977,7 +1037,7 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 114
+    index: 54
   },
     {
     code: 'EXO-55',
@@ -987,7 +1047,37 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 115
+    index: 53
+  },
+  {
+    code: '40-K',
+    name: '40-K Meltagun',
+    keys: ['down', 'left', 'up', 'left', 'left', 'down'],
+    icon: "/stratagems/Castellan's Creed/40-K Meltagun.svg",
+    cooldown: 1000 * 480,
+    takedown: 1000 * 10,
+    type: 'supply',
+    index: 11
+  },
+  {
+    code: 'AMW-20',
+    name: 'AMW-20 Apex',
+    keys: ['down', 'left', 'left', 'up', 'down', 'left'],
+    icon: '/stratagems/Scope of Authority/AMW-20 Apex.svg',
+    cooldown: 1000 * 480,
+    takedown: 1000 * 10,
+    type: 'supply',
+    index: 55
+  },
+  {
+    code: 'LAS-44',
+    name: 'LAS-44 Nova',
+    keys: ['down', 'left', 'right', 'down', 'down'],
+    icon: '/stratagems/Scope of Authority/LAS-44 Nova.svg',
+    cooldown: 1000 * 480,
+    takedown: 1000 * 10,
+    type: 'supply',
+    index: 56
   },
 ];
 
