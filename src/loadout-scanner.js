@@ -1,16 +1,15 @@
-// 로드아웃(장비구성) 화면 보유 항목·순서 자동 스캐너.
+// 로드아웃(장비구성) 화면 보유 항목·순서 자동 스캐너 (단일 패스).
 //
-// 사용자가 장비(방어구/주무기/보조무기/투척무기) 또는 스트라타젬 선택 화면을 연 상태에서
-// 단축키를 누르면,
-//   1) 탭 갔다 오기(C→Z)로 0행 리셋 + 커서를 화면 안으로 복귀
-//   2) 노란 선택 테두리 열 감지(CURSOR_COL)로 현재 열을 판별하고 A로 0열 정렬
-//   3) 각 행의 0..cols-1 열을 순회하며 OCR로 이름과 실제 위치를 기록
-//   4) 탭이 처음 시작한 (탭명, 첫 항목)으로 돌아올 때까지 반복
-// 결과를 반환하면 메인 프로세스가 user.settings.scanned-grid.json 에 저장하고
-// 자동 장착 엔진이 하드코딩 격자 대신 실측 순서를 우선 사용한다.
+// 헬다이버즈 2의 장비(방어구/주무기/보조무기/투척무기) 및 스트라타젬 선택 화면은
+// 모든 카테고리가 하나의 세로 목록으로 이어져 있으므로, 탭(C)마다 반복 순회하지 않고
+// 아래(S)로 단 1사이클만 훑으면 전체 보유 목록과 정확한 순서를 훨씬 빠르게 얻을 수 있다.
+//
+//   1) C → Z 로 현재 탭 0행 리셋 + 스크롤 밖 커서를 화면 안으로 복귀
+//   2) 노란 선택 테두리 열 감지(CURSOR_COL)로 현재 열 판별 후 A 로 0열 정렬
+//   3) 각 행의 0..cols-1 열을 순회하며 OCR로 (탭명, 이름)과 실제 위치를 1회만 기록
+//   4) 시작했던 0열 항목으로 돌아오면(래핑) 또는 아래 경계에서 멈추면 즉시 종료
 
-const MAX_TABS = 12
-const MAX_ROWS = 40
+const MAX_ROWS = 60
 
 async function readItemWithRetry(ocrItem, candidates, sleep, retries = 2) {
   for (let i = 0; i <= retries; i++) {
@@ -35,14 +34,16 @@ async function ensureColZero({ mode, cols, tap, sleep, ocrCol, settleMs }) {
   return (await ocrCol(mode)) === 0
 }
 
-// 현재 열린 선택 패널 전체를 스캔.
+// 현재 열린 선택 패널 전체를 1사이클로 스캔.
 // 반환: { cols, tabs: string[], items: { [tabLabel]: string[] }, flat: string[], aborted: boolean }
 export async function scanCurrentLoadoutPanel({
-  mode,           // 'equip3' | 'equip2' | 'stratagem4'
-  cols,           // 3 | 2 | 4
-  tabKind,        // 'equip' | 'stratagem'
-  candidates,     // 매칭 대상 이름 목록 (장비: 한국어명, 스트라타젬: 한글명)
+  mode,               // 'equip3' | 'equip2' | 'stratagem4'
+  cols,               // 3 | 2 | 4
+  tabKind,            // 'equip' | 'stratagem'
+  candidates,         // 매칭 대상 이름 목록 (장비: 한국어명, 스트라타젬: 한글명)
   mapName = (n) => n, // 저장 이름 변환 (스트라타젬: 한글 → 영문 카탈로그명)
+  canonicalTabs = null, // 정식 탭 순서 (예: ['attack','supply','defense']). 주어지면 TAB_NAME OCR 오인식/시작 탭 어긋남을 원천 차단.
+  tabOfItem = null,     // Map<itemName, tabKey> — 정식 탭 매핑.
   tap,
   sleep,
   ocrItem,
@@ -55,9 +56,18 @@ export async function scanCurrentLoadoutPanel({
   const tabs = []
   const itemsByTab = {}
   const flat = []
-  const seenTabKeys = new Set()
-  let startTabKey = null
+  const rawSequence = [] // [{ tabLabel, value, isReal }] — 단일 패스 순서 보존
+  const seen = new Set()
+  let b01SeenCount = 0
+  let consecutiveMisses = 0
+  let lastTabLabel = ''
   let aborted = false
+
+  const useCanonical = Array.isArray(canonicalTabs) && canonicalTabs.length > 0 && tabOfItem instanceof Map
+  const pushToTab = (tabLabel, value, isReal) => {
+    rawSequence.push({ tabLabel: tabLabel || lastTabLabel || 'default', value, isReal })
+    if (isReal) flat.push(value)
+  }
 
   // 1) C → Z로 현재 탭 0행으로 리셋 (스크롤 밖 커서도 화면 안으로 불러옴).
   await tap('tabNext')
@@ -65,106 +75,123 @@ export async function scanCurrentLoadoutPanel({
   await tap('tabPrev')
   await sleep(settleMs + 80)
 
-  for (let t = 0; t < MAX_TABS; t++) {
+  // 2) 노란 테두리로 열 확인 후 0열 정렬.
+  await ensureColZero({ mode, cols, tap, sleep, ocrCol, settleMs })
+
+  // 3) 전체 세로 목록을 단 1사이클만 순회.
+  for (let r = 0; r < MAX_ROWS; r++) {
     if (shouldStop()) { aborted = true; break }
 
-    // 2) 매 탭 시작 시 노란 테두리로 열 확인 후 0열 정렬.
-    await ensureColZero({ mode, cols, tap, sleep, ocrCol, settleMs })
+    const tabRaw = useCanonical ? '' : ((await ocrTab?.(tabKind)) || '')
+    const tabLabel = tabRaw || lastTabLabel || 'default'
+    if (tabRaw) lastTabLabel = tabRaw
 
-    const tabLabelRaw = (await ocrTab?.(tabKind)) || ''
-    const firstRaw = await readItemWithRetry(ocrItem, candidates, sleep)
-    if (!firstRaw) break
-
-    const tabKey = `${tabLabelRaw}|${firstRaw}`
-    if (startTabKey && tabKey === startTabKey) break
-    if (!startTabKey) startTabKey = tabKey
-    if (seenTabKeys.has(tabKey)) break
-    seenTabKeys.add(tabKey)
-
-    let tabLabel = tabLabelRaw || `tab${t}`
-    if (itemsByTab[tabLabel]) tabLabel = `${tabLabel}_${t}`
-    tabs.push(tabLabel)
-
-    const seenInTab = new Set()
-    const tabItems = []
-    let b01SeenCount = 0
-
-    for (let r = 0; r < MAX_ROWS; r++) {
-      if (shouldStop()) { aborted = true; break }
-
-      const name0Raw = r === 0 ? firstRaw : await readItemWithRetry(ocrItem, candidates, sleep)
-      if (!name0Raw) break
-      const name0 = mapName(name0Raw)
-      if (seenInTab.has(name0)) {
-        // B-01 전술은 동일 이름 변형이 4칸(1+3 더미) 연속될 수 있으므로 최대 4칸까지 더미로 유지하며 계속 진행.
-        if (name0 === 'B-01 전술' && b01SeenCount < 4) {
-          b01SeenCount++
-          tabItems.push('__dummy__')
-        } else {
-          break // 아래 경계(동일 행) 또는 수직 래핑(첫 행 복귀) → 탭 종료.
-        }
-      } else {
-        if (name0 === 'B-01 전술') b01SeenCount++
-        seenInTab.add(name0)
-        tabItems.push(name0)
-        flat.push(name0)
-      }
-
-      let curCol = 0
-      for (let c = 1; c < cols; c++) {
-        if (shouldStop()) { aborted = true; break }
-        await tap('right')
-        await sleep(settleMs)
-
-        const detCol = await ocrCol(mode)
-        if (detCol !== null && detCol !== c) {
-          // 불완전 행 끝: 벽에 막혔거나 0열로 래핑됨.
-          curCol = detCol
-          break
-        }
-        curCol = c
-
-        const nmRaw = await readItemWithRetry(ocrItem, candidates, sleep)
-        if (!nmRaw) {
-          tabItems.push('__dummy__')
-          continue
-        }
-        const nm = mapName(nmRaw)
-        if (seenInTab.has(nm)) {
-          // 노란 테두리는 옆 칸(c)으로 실제 이동했는데 이름이 동일 → 변형 더미 칸(예: B-01 전술).
-          if (nm === 'B-01 전술') b01SeenCount++
-          tabItems.push('__dummy__')
-        } else {
-          if (nm === 'B-01 전술') b01SeenCount++
-          seenInTab.add(nm)
-          tabItems.push(nm)
-          flat.push(nm)
-        }
-      }
-
-      if (aborted) break
-
-      // 0열로 정확히 복귀한 뒤 아래로 이동 (불완전 행 스냅 꼬임 방지).
-      while (curCol > 0) {
-        if (shouldStop()) { aborted = true; break }
-        await tap('left')
-        await sleep(settleMs)
-        curCol--
-      }
-      if (aborted) break
-
-      onProgress({ tab: tabLabel, row: r, count: flat.length })
-
+    const name0Raw = await readItemWithRetry(ocrItem, candidates, sleep)
+    if (!name0Raw) {
+      consecutiveMisses++
+      if (consecutiveMisses >= 3) break
       await tap('down')
       await sleep(settleMs)
+      continue
+    }
+    consecutiveMisses = 0
+
+    const name0 = mapName(name0Raw)
+    if (seen.has(name0)) {
+      // B-01 전술은 동일 이름 변형이 4칸(1+3 더미) 연속될 수 있으므로 최대 4칸까지 더미로 유지하며 계속 진행.
+      if (name0 === 'B-01 전술' && b01SeenCount < 4) {
+        b01SeenCount++
+        pushToTab(tabLabel, '__dummy__', false)
+      } else {
+        break // 아래 경계(동일 행) 또는 수직 래핑(첫 행 복귀) → 1사이클 완료!
+      }
+    } else {
+      if (name0 === 'B-01 전술') b01SeenCount++
+      seen.add(name0)
+      pushToTab(tabLabel, name0, true)
     }
 
-    itemsByTab[tabLabel] = tabItems
+    let curCol = 0
+    for (let c = 1; c < cols; c++) {
+      if (shouldStop()) { aborted = true; break }
+      await tap('right')
+      await sleep(settleMs)
+
+      const detCol = await ocrCol(mode)
+      if (detCol !== null && detCol !== c) {
+        // 불완전 행 끝: 벽에 막혔거나 0열로 래핑됨.
+        curCol = detCol
+        break
+      }
+      curCol = c
+
+      const nmRaw = await readItemWithRetry(ocrItem, candidates, sleep)
+      if (!nmRaw) {
+        pushToTab(tabLabel, '__dummy__', false)
+        continue
+      }
+      const nm = mapName(nmRaw)
+      if (seen.has(nm)) {
+        // 노란 테두리는 옆 칸(c)으로 실제 이동했는데 이름이 동일 → 변형 더미 칸(예: B-01 전술).
+        if (nm === 'B-01 전술') b01SeenCount++
+        pushToTab(tabLabel, '__dummy__', false)
+      } else {
+        if (nm === 'B-01 전술') b01SeenCount++
+        seen.add(nm)
+        pushToTab(tabLabel, nm, true)
+      }
+    }
+
     if (aborted) break
 
-    // 다음 탭으로 이동.
-    await tap('tabNext')
-    await sleep(settleMs + 80)
+    // 0열로 정확히 복귀한 뒤 아래로 이동 (불완전 행 스냅 꼬임 방지).
+    while (curCol > 0) {
+      if (shouldStop()) { aborted = true; break }
+      await tap('left')
+      await sleep(settleMs)
+      curCol--
+    }
+    if (aborted) break
+
+    onProgress({ tab: tabLabel, row: r, count: flat.length })
+
+    await tap('down')
+    await sleep(settleMs)
+  }
+
+  if (useCanonical) {
+    // 정식 탭 매핑으로 재그룹화: OCR 탭 오인식("급T"/"급1") 및 중간 탭에서 시작했을 때의 순서 뒤집힘을 완벽 차단.
+    const grouped = new Map()
+    for (const t of canonicalTabs) grouped.set(t, [])
+    let lastCanonTab = canonicalTabs[0]
+    for (const entry of rawSequence) {
+      if (entry.isReal) {
+        const t = tabOfItem.get(entry.value) || lastCanonTab
+        lastCanonTab = t
+        if (!grouped.has(t)) grouped.set(t, [])
+        grouped.get(t).push(entry.value)
+      } else {
+        // 더미 칸(예: B-01 전술 변형)은 직전 실제 항목이 속한 탭에 붙인다.
+        if (!grouped.has(lastCanonTab)) grouped.set(lastCanonTab, [])
+        grouped.get(lastCanonTab).push(entry.value)
+      }
+    }
+    for (const t of grouped.keys()) {
+      const list = grouped.get(t)
+      if (list && list.length > 0) {
+        tabs.push(t)
+        itemsByTab[t] = list
+      }
+    }
+  } else {
+    for (const entry of rawSequence) {
+      const key = entry.tabLabel || 'default'
+      if (!itemsByTab[key]) {
+        tabs.push(key)
+        itemsByTab[key] = []
+      }
+      itemsByTab[key].push(entry.value)
+    }
   }
 
   return { cols, tabs, items: itemsByTab, flat, aborted }

@@ -2,11 +2,11 @@ import { MoveMouse, Key, keyboard, getForegroundWindowHWND, getWindowText, getWi
 import { runStratagemAutoSelect, buildItemMap as buildStratagemItemMap } from './src/loadout-autoselect.js'
 import { runEquipmentAutoSelect, ocrCandidates as equipOcrCandidates } from './src/loadout-equipment-autoselect.js'
 import { EQUIPMENT_GRID, EQUIPMENT_SLOTS } from './src/loadout-equipment-grid.js'
-import { STRATAGEM_GRID } from './src/loadout-grid.js'
+import { STRATAGEM_GRID, STRATAGEM_GRID_TABS } from './src/loadout-grid.js'
 import { scanCurrentLoadoutPanel } from './src/loadout-scanner.js'
 import { startOcrHelper, ocrCurrentItem, ocrStratagemItem, ocrTabName, ocrCursorCol, stopOcrHelper, getEngine, ocrCooldowns, isOcrRunning } from './src/loadout-ocr.js'
 import { detectOneOcr } from './src/oneocr-detect.js'
-import { STRATAGEM_NAMES_KR } from './src/stratagem-names-kr.js'
+import { STRATAGEM_NAMES_KR, STRATAGEM_CODES } from './src/stratagem-names-kr.js'
 import { app, BrowserWindow, protocol, net, ipcMain, Notification, Menu, dialog, shell, desktopCapturer, screen, clipboard } from 'electron'
 import pkg from 'electron-updater'
 const { autoUpdater } = pkg
@@ -960,8 +960,9 @@ const createMainWindow = () => {
   })
 
   ipcMain.on('stratagemsets', (_, array) => {
-    stratagemsets = array
-    windows.overlay.webContents.send('stratagemsets', stratagemsets)
+    stratagemsets = Array.isArray(array) ? array : []
+    resetStratagemFocus()
+    try { windows.overlay?.webContents.send('stratagemsets', stratagemsets) } catch {}
   })
 
   ipcMain.on('presets', (_, array) => {
@@ -1051,7 +1052,10 @@ const createMainWindow = () => {
     }
     const { promise, resolve } = Promise.withResolvers()
     stratagemQueue.push(async () => {
-      if (!stratagem?.keys || !stratagem?.keys.length) return
+      if (!stratagem?.keys || !stratagem?.keys.length) {
+        resolve()
+        return
+      }
       stratagemRunning = true
       const freekeys = []
       if (keyboard.status[keyBinds['sprint']]) {
@@ -1106,7 +1110,25 @@ const createMainWindow = () => {
   }
 
   let stratagemCount = -1
-  let stratagemCountListener
+  let stratagemCountListener = null
+  const resetStratagemFocus = () => {
+    stratagemCount = -1
+    if (stratagemCountListener) {
+      clearTimeout(stratagemCountListener)
+      stratagemCountListener = null
+    }
+    try { windows.overlay?.webContents.send('stratagemFocus', -1) } catch {}
+  }
+  // keyup 유실(포커스 이탈·오버레이 간섭 등)로 아이콘 포커스가 고착되는 현상 방지 워치독.
+  setInterval(() => {
+    if (stratagemCount === -1) return
+    if (stratagemCountListener) return
+    const holdingRotate = (keyBinds['rotatekey'] && keyboard.status[keyBinds['rotatekey']])
+      || (keyBinds['rotatekey_reverse'] && keyboard.status[keyBinds['rotatekey_reverse']])
+    if (!holdingRotate || !focuswindowIsGame()) {
+      resetStratagemFocus()
+    }
+  }, 500)
 
   let chatInputting = false
   ipcMain.on('chatInput', async (_, chat) => {
@@ -1591,53 +1613,71 @@ const createMainWindow = () => {
       }
 
 
+      if (key == keyBinds['escape'] && state && stratagemCount !== -1) {
+        resetStratagemFocus()
+      }
+
       if (key == keyBinds['rotatekey']) {
         // if (stratagemRunning || stratagemPending) return
+        if (!stratagemsets.length) {
+          resetStratagemFocus()
+          return
+        }
         if (state) {
           stratagemCount++
           if (stratagemCount > stratagemsets.length - 1) stratagemCount = 0
           windows.overlay.webContents.send('stratagemFocus', stratagemCount)
-          if (stratagemCountListener) clearTimeout(stratagemCountListener)
+          if (stratagemCountListener) { clearTimeout(stratagemCountListener); stratagemCountListener = null }
         } else {
-          if (stratagemCountListener) clearTimeout(stratagemCountListener)
+          if (stratagemCount < 0) {
+            resetStratagemFocus()
+            return
+          }
+          if (stratagemCountListener) { clearTimeout(stratagemCountListener); stratagemCountListener = null }
           stratagemCountListener = setTimeout(async () => {
+            stratagemCountListener = null
             const target = stratagemsets[stratagemCount]
             stratagemCount = -1
+            windows.overlay.webContents.send('stratagemFocus', -1)
             if (target) {
-              windows.overlay.webContents.send('stratagemFocus', -1)
               await inputStratagem(target)
             }
-            windows.overlay.webContents.send('stratagemFocus', stratagemCount)
           }, rotate_delay)
         }
         return
       }
       if (key == keyBinds['rotatekey_reverse']) {
         // if (stratagemRunning || stratagemPending) return
+        if (!stratagemsets.length) {
+          resetStratagemFocus()
+          return
+        }
         if (state) {
           stratagemCount--
           if (stratagemCount < 0) stratagemCount = stratagemsets.length - 1
           windows.overlay.webContents.send('stratagemFocus', stratagemCount)
-          if (stratagemCountListener) clearTimeout(stratagemCountListener)
+          if (stratagemCountListener) { clearTimeout(stratagemCountListener); stratagemCountListener = null }
         } else {
-          if (stratagemCountListener) clearTimeout(stratagemCountListener)
+          if (stratagemCount < 0) {
+            resetStratagemFocus()
+            return
+          }
+          if (stratagemCountListener) { clearTimeout(stratagemCountListener); stratagemCountListener = null }
           stratagemCountListener = setTimeout(async () => {
+            stratagemCountListener = null
             const target = stratagemsets[stratagemCount]
             stratagemCount = -1
+            windows.overlay.webContents.send('stratagemFocus', -1)
             if (target) {
-              windows.overlay.webContents.send('stratagemFocus', -1)
               await inputStratagem(target)
             }
-            windows.overlay.webContents.send('stratagemFocus', stratagemCount)
           }, rotate_delay)
         }
         return
       }
       if (key == keyBinds['rotate_cancel']) {
         stratagemPending = false
-        stratagemCount = -1
-        if (stratagemCountListener) clearTimeout(stratagemCountListener)
-        windows.overlay.webContents.send('stratagemFocus', stratagemCount)
+        resetStratagemFocus()
         return
       }
 
@@ -1766,15 +1806,31 @@ const createMainWindow = () => {
     cdLoopStarted = true
     let cdInFlight = false
     setInterval(async () => {
-      if (cdInFlight || !cooldownOcrAvailable || !stratagem_opened || !isOcrRunning() || !focuswindowIsGame()) return
-      const krNames = (stratagemsets || []).map(s => s && STRATAGEM_NAMES_KR[s.name]).filter(Boolean)
-      if (!krNames.length) return
+      const consoleHeld = stratagem_opened
+        || (stratagem_key_type == 'Hold' && keyBinds['stratagem_console'] && !!keyboard.status[keyBinds['stratagem_console']])
+      if (cdInFlight || !cooldownOcrAvailable || !consoleHeld || !isOcrRunning() || !focuswindowIsGame()) return
+      const krCands = []
+      const cdToEn = {}
+      for (const s of (stratagemsets || [])) {
+        if (!s) continue
+        const kr = STRATAGEM_NAMES_KR[s.name]
+        if (!kr) continue
+        krCands.push(kr)
+        cdToEn[kr] = s.name
+        const code = STRATAGEM_CODES[s.name]
+        if (code) {
+          const full = `${code} ${kr}`
+          krCands.push(full)
+          cdToEn[full] = s.name
+        }
+      }
+      if (!krCands.length) return
       cdInFlight = true
       try {
-        const rows = await ocrCooldowns(krNames)
+        const rows = await ocrCooldowns(krCands)
         if (rows && rows.length && windows.overlay) {
           windows.overlay.webContents.send('stratagemCooldowns',
-            rows.map(r => ({ name: KR_TO_EN[r.name] || r.name, remainMs: r.remainMs })))
+            rows.map(r => ({ name: cdToEn[r.name] || KR_TO_EN[r.name] || r.name, remainMs: r.remainMs })))
         }
       } catch {}
       finally { cdInFlight = false }
@@ -1851,7 +1907,15 @@ const createMainWindow = () => {
   const STRAT_KR_CANDS = []
   for (const en of STRAT_GRID_ALL) {
     const kr = STRATAGEM_NAMES_KR[en]
-    if (kr) { STRAT_KR_TO_EN[kr] = en; STRAT_KR_CANDS.push(kr) }
+    if (!kr) continue
+    STRAT_KR_TO_EN[kr] = en
+    STRAT_KR_CANDS.push(kr)
+    const code = STRATAGEM_CODES[en]
+    if (code) {
+      const full = `${code} ${kr}`
+      STRAT_KR_TO_EN[full] = en
+      STRAT_KR_CANDS.push(full)
+    }
   }
   const sendScanStatus = (state, message) => {
     try { windows.main?.webContents.send('scan_status', { state, message }) } catch {}
@@ -1883,6 +1947,8 @@ const createMainWindow = () => {
       let ocrItem = (cands) => ocrCurrentItem(cands)
       let mapName = (n) => n
       let fullCatalog = []
+      let canonicalTabs = null
+      let tabOfItem = null
 
       const stratMatch = await ocrStratagemItem(STRAT_KR_CANDS)
       if (stratMatch) {
@@ -1894,6 +1960,11 @@ const createMainWindow = () => {
         ocrItem = (cands) => ocrStratagemItem(cands)
         mapName = (kr) => STRAT_KR_TO_EN[kr] || kr
         fullCatalog = STRAT_GRID_ALL
+        canonicalTabs = STRATAGEM_GRID_TABS
+        tabOfItem = new Map()
+        for (const t of STRATAGEM_GRID_TABS) {
+          for (const en of (STRATAGEM_GRID[t] || [])) tabOfItem.set(en, t)
+        }
       } else {
         for (const slot of EQUIPMENT_SLOTS) {
           const cands = equipOcrCandidates(slot)
@@ -1906,6 +1977,11 @@ const createMainWindow = () => {
             candidates = cands
             ocrItem = (c) => ocrCurrentItem(c)
             fullCatalog = cands
+            canonicalTabs = EQUIPMENT_GRID[slot].tabs
+            tabOfItem = new Map()
+            for (const t of canonicalTabs) {
+              for (const nm of (EQUIPMENT_GRID[slot].items[t] || [])) tabOfItem.set(nm, t)
+            }
             break
           }
         }
@@ -1929,6 +2005,8 @@ const createMainWindow = () => {
         tabKind,
         candidates,
         mapName,
+        canonicalTabs,
+        tabOfItem,
         tap,
         sleep,
         ocrItem,
@@ -2021,6 +2099,9 @@ const createMainWindow = () => {
       const HWND = await getForegroundWindowHWND()
       const text = await getWindowText(HWND)
       if (focuswindow == 'HELLDIVERS™ 2' && text != 'HELLDIVERS™ 2') {
+        resetStratagemFocus()
+        map_opened = false
+        stratagem_opened = false
         try {
           getFolderSize(finalDir)
             .then(r => windows['main'].webContents.send('video_path_size', r))

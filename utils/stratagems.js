@@ -288,7 +288,7 @@ export const HANGER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 49
+    index: 47
   },
   {
     name: 'Eagle Gas Strike',
@@ -307,7 +307,7 @@ export const HANGER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 48
+    index: 46
   },
   {
     code: 'M-104',
@@ -317,7 +317,7 @@ export const HANGER = [
     cooldown: 1000 * 480,
     takedown: 1000 * 10,
     type: 'supply',
-    index: 50
+    index: 48
   },
 ];
 
@@ -416,7 +416,7 @@ export const BRIDGE = [
     cooldown: 1000 * 780,
     takedown: 1000 * 15,
     type: 'supply',
-    index: 47
+    index: 50
   },
 ];
 
@@ -977,7 +977,7 @@ export const NEW_SUPPLY_UPGRADE = [
     cooldown: 1000 * 780,
     takedown: 1000 * 15,
     type: 'supply',
-    index: 46
+    index: 49
   },
   {
     code: 'CQC-9',

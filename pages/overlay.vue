@@ -42,12 +42,15 @@ const _reinforce = {
 }
 
 ipcRenderer.on('stratagemsets', array => {
-  _stratagems.value = array
+  _stratagems.value = Array.isArray(array) ? array : []
+  _focusindex.value = -1
 })
 
 ipcRenderer.on('stratagemFire', stratagem => {
+  if (!stratagem?.name) return
   const target = _stratagems.value.find(s => s.name == stratagem.name)
-  if (target) target.lastFire = stratagem.lastFire
+  if (!target) return
+  target.lastFire = stratagem.lastFire
   if (target.name.includes('Eagle')) {
     _stratagems.value.forEach(e => {
       if (e.name != 'Eagle Rearm' && e.name.includes('Eagle')) {
@@ -71,7 +74,8 @@ ipcRenderer.on('stratagemCooldowns', rows => {
 
 const _focusindex = ref(-1)
 ipcRenderer.on('stratagemFocus', index => {
-  _focusindex.value = index
+  const next = typeof index === 'number' ? index : -1
+  _focusindex.value = (next >= 0 && next < _stratagems.value.length) ? next : -1
 })
 const _process = ref(false)
 onMounted(async () => {

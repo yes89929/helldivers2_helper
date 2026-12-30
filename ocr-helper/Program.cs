@@ -184,7 +184,7 @@ internal static class Program
 
     // 1920×1080 중앙 16:9 기준 ROI (장비/스트라타젬 선택 화면).
     private static readonly (int x, int y, int w, int h) EquipItemRoi = (890, 580, 530, 35);
-    private static readonly (int x, int y, int w, int h) EquipTabRoi = (260, 190, 450, 40);
+    private static readonly (int x, int y, int w, int h) EquipTabRoi = (245, 190, 500, 40);
     private static readonly (int x, int y, int w, int h) StratagemItemRoi = (545, 405, 540, 42);
     private static readonly (int x, int y, int w, int h) StratagemTabRoi = (148, 400, 245, 36);
 
@@ -282,7 +282,7 @@ internal static class Program
     {
         "equip3" => (195, 225, 585, 735, 3),
         "equip2" => (195, 225, 585, 735, 2),
-        "stratagem4" => (95, 480, 350, 480, 4),
+        "stratagem4" => (98, 480, 344, 480, 4),
         _ => (0, 0, 0, 0, 0)
     };
 
