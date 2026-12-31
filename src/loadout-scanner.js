@@ -144,7 +144,23 @@ export async function scanCurrentLoadoutPanel({
 
     if (aborted) break
 
-    // 0열로 정확히 복귀한 뒤 아래로 이동 (불완전 행 스냅 꼬임 방지).
+    // 0열로 복귀한 뒤 아래로 이동 (불완전 행 스냅 꼬임 방지).
+    // 3열/4열에서 curCol >= 2 이면 D 1번으로 같은 행 0열 래핑 (A 반복 대비 시간 단축).
+    if (curCol >= 2) {
+      if (shouldStop()) { aborted = true; break }
+      await tap('right')
+      await sleep(settleMs)
+      let wrappedCol = await ocrCol(mode)
+      if (wrappedCol === null) {
+        await sleep(80)
+        wrappedCol = await ocrCol(mode)
+      }
+      if (wrappedCol === 0) {
+        curCol = 0
+      } else if (wrappedCol !== null) {
+        curCol = wrappedCol
+      }
+    }
     while (curCol > 0) {
       if (shouldStop()) { aborted = true; break }
       await tap('left')
