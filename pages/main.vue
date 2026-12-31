@@ -354,6 +354,13 @@
             <div class="option">
               <div class="meta">
                 <div class="deco"/>
+                <div class="name">기계화 설정 활성화</div>
+              </div>
+              <input type="checkbox" class="checkbox" v-model="_autokey_master_enabled"/>
+            </div>
+            <div class="option">
+              <div class="meta">
+                <div class="deco"/>
                 <div class="name">재장전 속도 증가 갑옷 착용 여부</div>
               </div>
               <input type="checkbox" class="checkbox" v-model="_autokey_with_goodarmor"/>
@@ -568,6 +575,21 @@
               <div class="meta" :style="{ width: '100%', 'text-align': 'right' }">
                 <div class="deco"/>
                 <div class="description" :style="{ width: '100%', 'text-align': 'right' }">webp 변환 시 20MB 이하의 용량이 됩니다</div>
+              </div>
+            </div>
+          </div>
+          <div class="section">
+            <h3 class="title">진단 / 로그</h3>
+            <div class="option">
+              <div class="meta">
+                <div class="deco"/>
+                <div class="name">로그 폴더 열기</div>
+              </div>
+              <div class="button" @click="f_open_log_folder">폴더 열기</div>
+            </div>
+            <div class="option">
+              <div class="description" :style="{ width: '100%' }">
+                스캔·자동 장착·OCR·쿨다운·오류 내역을 날짜별 로그 파일(최근 7개, 파일당 5MB)로 저장합니다. 이상 동작 시 해당 파일을 공유해 주세요.
               </div>
             </div>
           </div>
@@ -1125,6 +1147,13 @@ ipcRenderer.on('autoselect_input_delay', v => {
   _autoselect_input_delay.value = v
 })
 
+const _autokey_master_enabled = ref(true)
+watch(_autokey_master_enabled, () => {
+  ipcRenderer.send('autokey_master_enabled', _autokey_master_enabled.value)
+})
+ipcRenderer.on('autokey_master_enabled', v => {
+  _autokey_master_enabled.value = v
+})
 const _autokey_enabled = ref(false)
 watch(_autokey_enabled, () => {
   ipcRenderer.send('autokey_enabled', _autokey_enabled.value)
@@ -1416,6 +1445,7 @@ ipcRenderer.on('initSettings', v => {
   _rotate_delay.value = v.rotate_delay
   _instant_chat.value = v.instant_chat
   _cinematic_mode.value = v.cinematic_mode
+  if (v.autokey_master_enabled !== undefined) _autokey_master_enabled.value = v.autokey_master_enabled
   _autokey_enabled.value = v.autokey_enabled
   _autokey_type.value = v.autokey_type
   _autokey_type_sub.value = v.autokey_type_sub
@@ -1540,6 +1570,9 @@ const f_get_key_string = (key) => {
 
 const f_open_video_folder = () => {
   ipcRenderer.send('open_video_folder')
+}
+const f_open_log_folder = () => {
+  ipcRenderer.send('open_log_folder')
 }
 const f_clear_video_folder = () => {
   ipcRenderer.send('clear_video_folder')

@@ -97,7 +97,9 @@ export async function runStratagemAutoSelect({
   tap,
   sleep,
   settleMs = 250,
+  onLog = () => {},
 }) {
+  const useScanned = !!(scannedStratagem && Array.isArray(scannedStratagem.tabs) && scannedStratagem.tabs.length > 0 && scannedStratagem.items)
   const { itemMap, groupItemCounts, totalTabs, colCount } = buildItemMap(disabled, scannedStratagem)
   const ctx = { groupItemCounts, totalTabs, colCount }
 
@@ -105,8 +107,10 @@ export async function runStratagemAutoSelect({
   const targets = []
   for (const name of selectedNames) {
     if (itemMap.has(name)) targets.push(name)
+    else onLog('WARN', 'skip stratagem: not in map', { name, useScanned })
     if (targets.length >= 4) break
   }
+  onLog('INFO', 'stratagem autoselect start', { targets, useScanned, totalTabs, colCount, groupItemCounts })
   if (targets.length === 0) return []
 
   // 스트라타젬 선택 패널 열기 (커서는 탭0/0행/0열에서 시작)
@@ -116,6 +120,7 @@ export async function runStratagemAutoSelect({
   const cur = { g: 0, r: 0, c: 0 }
   for (const name of targets) {
     const target = itemMap.get(name)
+    onLog('INFO', 'move stratagem', { name, from: { ...cur }, to: target })
     await moveToTarget(cur, target, ctx, tap, sleep, settleMs)
     cur.g = target.group
     cur.r = target.row

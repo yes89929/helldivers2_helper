@@ -4,7 +4,8 @@ import { runEquipmentAutoSelect, ocrCandidates as equipOcrCandidates } from './s
 import { EQUIPMENT_GRID, EQUIPMENT_SLOTS } from './src/loadout-equipment-grid.js'
 import { STRATAGEM_GRID, STRATAGEM_GRID_TABS } from './src/loadout-grid.js'
 import { scanCurrentLoadoutPanel } from './src/loadout-scanner.js'
-import { startOcrHelper, ocrCurrentItem, ocrStratagemItem, ocrTabName, ocrCursorCol, stopOcrHelper, getEngine, ocrCooldowns, isOcrRunning } from './src/loadout-ocr.js'
+import { startOcrHelper, ocrCurrentItem, ocrStratagemItem, ocrTabName, ocrCursorCol, stopOcrHelper, getEngine, ocrCooldowns, isOcrRunning, setOcrLogger } from './src/loadout-ocr.js'
+import { initLogger, logInfo, logWarn, logError, installGlobalErrorHooks } from './src/logger.js'
 import { detectOneOcr } from './src/oneocr-detect.js'
 import { STRATAGEM_NAMES_KR, STRATAGEM_CODES } from './src/stratagem-names-kr.js'
 import { app, BrowserWindow, protocol, net, ipcMain, Notification, Menu, dialog, shell, desktopCapturer, screen, clipboard } from 'electron'
@@ -47,6 +48,16 @@ app.setAppLogsPath()
 const logpath = app.getPath('logs')
 const userdatapath = app.getPath('userData')
 const videopath = app.getPath('videos')
+
+const activeLogFile = initLogger(logpath)
+installGlobalErrorHooks()
+const writeScopedLog = (scope) => (level, msg, meta) => {
+  if (level === 'ERROR') logError(scope, msg, meta)
+  else if (level === 'WARN') logWarn(scope, msg, meta)
+  else logInfo(scope, msg, meta)
+}
+setOcrLogger(writeScopedLog('OCR'))
+logInfo('APP', 'started', { version: app.getVersion(), isDev, logFile: activeLogFile, userData: userdatapath })
 
 app.commandLine.appendSwitch('use-angle', 'd3d11')
 app.commandLine.appendSwitch('disable-gpu', 'false')
@@ -249,6 +260,17 @@ ipcMain.on('cinematic_mode', (_, value) => {
   } catch (e) {}
 })
 
+let autokey_master_enabled = true
+ipcMain.on('autokey_master_enabled', (_, value) => {
+  autokey_master_enabled = !!value
+  settings.autokey_master_enabled = autokey_master_enabled
+  if (!autokey_master_enabled) {
+    autokey_enabled = false
+    autokey_canceled = false
+  }
+  logInfo('AUTOKEY', 'master toggled', { enabled: autokey_master_enabled })
+  saveSetting()
+})
 let autokey_enabled = false
 let autokey_cancelable = true
 let autokey_canceled = false
@@ -519,6 +541,7 @@ if (fs.existsSync(settingPath)) {
   if (settings.rotate_delay !== undefined) rotate_delay = settings.rotate_delay
   if (settings.instant_chat !== undefined) instant_chat = settings.instant_chat
   if (settings.cinematic_mode !== undefined) cinematic_mode = settings.cinematic_mode
+  if (settings.autokey_master_enabled !== undefined) autokey_master_enabled = settings.autokey_master_enabled
   if (settings.autokey_enabled !== undefined) autokey_enabled = settings.autokey_enabled
   if (settings.autokey_with_goodarmor !== undefined) autokey_with_goodarmor = settings.autokey_with_goodarmor
   if (settings.autokey_type !== undefined) autokey_type = settings.autokey_type
@@ -1369,7 +1392,7 @@ const createMainWindow = () => {
        }
       }
 
-      if (autokey_type) {
+      if (autokey_master_enabled && autokey_type) {
         if (key == keyBinds['autokey']) {
           // if (state && auto_reloading) return
           autokey_enabled = state
@@ -1411,7 +1434,7 @@ const createMainWindow = () => {
         }
         // if (key == keyBinds['dive'] && state) autokey_enabled = false
       }
-      if (autokey_type_sub) {
+      if (autokey_master_enabled && autokey_type_sub) {
         if (key == keyBinds['autokey_sub']) {
           // if (state && auto_reloading) return
           autokey_enabled = state
@@ -1453,7 +1476,7 @@ const createMainWindow = () => {
         }
         // if (key == keyBinds['dive'] && state) autokey_enabled = false
       }
-      if (autokey_type_sub2) {
+      if (autokey_master_enabled && autokey_type_sub2) {
         if (key == keyBinds['autokey_sub2']) {
           // if (state && auto_reloading) return
           autokey_enabled = state
@@ -1805,6 +1828,7 @@ const createMainWindow = () => {
   if (!cdLoopStarted) {
     cdLoopStarted = true
     let cdInFlight = false
+    let lastCdSnapshot = ''
     setInterval(async () => {
       const consoleHeld = stratagem_opened
         || (stratagem_key_type == 'Hold' && keyBinds['stratagem_console'] && !!keyboard.status[keyBinds['stratagem_console']])
@@ -1829,10 +1853,17 @@ const createMainWindow = () => {
       try {
         const rows = await ocrCooldowns(krCands)
         if (rows && rows.length && windows.overlay) {
-          windows.overlay.webContents.send('stratagemCooldowns',
-            rows.map(r => ({ name: cdToEn[r.name] || KR_TO_EN[r.name] || r.name, remainMs: r.remainMs })))
+          const mapped = rows.map(r => ({ name: cdToEn[r.name] || KR_TO_EN[r.name] || r.name, remainMs: r.remainMs }))
+          const snap = mapped.map(r => `${r.name}=${Math.round(r.remainMs / 1000)}`).join('|')
+          if (snap !== lastCdSnapshot) {
+            lastCdSnapshot = snap
+            logInfo('COOLDOWN', 'ocr update', { snap })
+          }
+          windows.overlay.webContents.send('stratagemCooldowns', mapped)
         }
-      } catch {}
+      } catch (e) {
+        logError('COOLDOWN', 'ocr loop error', e)
+      }
       finally { cdInFlight = false }
     }, 350)
   }
@@ -1855,6 +1886,7 @@ const createMainWindow = () => {
     if (!names.length && !eqAny) return
     autoSelecting = true
     dynamic_interval_stopper = true
+    logInfo('AUTOSELECT', 'start', { names, equipment: eqAny ? equipmentsets : null, inputDelay: autoselect_input_delay })
     try {
       if (gameHWND) await windowFocus(gameHWND)
       const tap = async (action) => {
@@ -1879,6 +1911,7 @@ const createMainWindow = () => {
           ocr: (candidates) => ocrCurrentItem(candidates),
           sleep,
           settleMs: 250,
+          onLog: writeScopedLog('AUTOSELECT'),
         })
       }
       // 2) 스트라타젬 자동 장착 (기존)
@@ -1890,9 +1923,12 @@ const createMainWindow = () => {
           tap,
           sleep,
           settleMs: 250,
+          onLog: writeScopedLog('AUTOSELECT'),
         })
       }
+      logInfo('AUTOSELECT', 'done')
     } catch (e) {
+      logError('AUTOSELECT', 'failed', e)
       console.error('자동선택 실패:', e)
     } finally {
       autoSelecting = false
@@ -1988,10 +2024,13 @@ const createMainWindow = () => {
       }
 
       if (!targetKey) {
+        logWarn('SCAN', 'panel detection failed', { stratMatch: stratMatch || null })
         sendScanStatus('error', '현재 열린 장비/스트라타젬 선택 화면을 인식하지 못했습니다.')
         return
       }
 
+      const scanStartedAt = Date.now()
+      logInfo('SCAN', 'panel detected', { targetKey, mode, cols, inputDelay: autoselect_input_delay, engine: getEngine() })
       sendScanStatus('running', `${SLOT_LABELS[targetKey]} 스캔 시작... (ESC 또는 창 전환으로 중단)`)
       const tap = async (action) => {
         const k = AUTOSELECT_KEYS[action]
@@ -2014,16 +2053,20 @@ const createMainWindow = () => {
         ocrTab: (k) => ocrTabName(k),
         shouldStop,
         settleMs: Math.max(180, autoselect_input_delay * 5),
+        onLog: writeScopedLog('SCAN'),
         onProgress: ({ tab, row, count }) => {
           sendScanStatus('running', `${SLOT_LABELS[targetKey]} 스캔 중 (${tab} ${row + 1}행 · ${count}개)`)
         },
       })
 
+      const elapsedMs = Date.now() - scanStartedAt
       if (res.aborted) {
+        logWarn('SCAN', 'aborted', { targetKey, stopReason: res.stopReason, count: res.flat.length, elapsedMs })
         sendScanStatus('aborted', `${SLOT_LABELS[targetKey]} 스캔이 중단되었습니다.`)
         return
       }
       if (!res.flat.length) {
+        logWarn('SCAN', 'empty result', { targetKey, stopReason: res.stopReason, elapsedMs })
         sendScanStatus('error', `${SLOT_LABELS[targetKey]} 항목을 인식하지 못했습니다.`)
         return
       }
@@ -2041,10 +2084,12 @@ const createMainWindow = () => {
       disabledItems = nextDisabled
       saveDisabledItems()
 
+      logInfo('SCAN', 'saved', { targetKey, ownedCount: res.flat.length, catalogCount: fullCatalog.length, stopReason: res.stopReason, elapsedMs })
       try { windows.main?.webContents.send('scanned_grid', scannedGrid) } catch {}
       try { windows.main?.webContents.send('disabled_items', disabledItems) } catch {}
       sendScanStatus('done', `${SLOT_LABELS[targetKey]} 스캔 완료: ${res.flat.length}개 보유`)
     } catch (e) {
+      logError('SCAN', 'failed', e)
       console.error('로드아웃 스캔 실패:', e)
       sendScanStatus('error', `스캔 오류: ${e?.message || e}`)
     } finally {
@@ -2261,11 +2306,11 @@ const createMainWindow = () => {
 
   const enginerunning = () => {
     const isgame = focuswindowIsGame()
-    if (!isgame) {
+    if (!isgame || !autokey_master_enabled) {
       autokey_enabled = false
       autokey_canceled = false
     }
-    if (autokey_canceled) return false
+    if (!autokey_master_enabled || autokey_canceled) return false
     return autokey_enabled && (autokey_type || autokey_type_sub || autokey_type_sub2)
   }
   let lastusedweapon = 1
@@ -2606,6 +2651,11 @@ const createMainWindow = () => {
   ipcMain.on('open_video_folder', () => {
     shell.openPath(finalDir)
   })
+  ipcMain.on('open_log_folder', () => {
+    if (!logpath) return
+    try { fs.mkdirSync(logpath, { recursive: true }) } catch {}
+    shell.openPath(logpath)
+  })
   ipcMain.on('clear_video_folder', () => {
     fs.rmSync(finalDir, { recursive: true, force: true })
     fs.mkdirSync(finalDir, { recursive: true })
@@ -2673,6 +2723,7 @@ const createMainWindow = () => {
         autokey_type,
         autokey_type_sub,
         autokey_type_sub2,
+        autokey_master_enabled,
         autokey_enabled,
         autokey_with_goodarmor,
         auto_arc_delay,
@@ -2814,6 +2865,7 @@ app.whenReady().then(async () => {
     const oneocr = await detectOneOcr(app.getPath('userData'))
     oneocrDir = oneocr.dir || ''
     cooldownOcrAvailable = !!oneocr.available
+    logInfo('ONEOCR', 'detected', { available: !!oneocr.available, dir: oneocrDir, source: oneocr.source || null })
     if (!oneocr.available && !oneocrWarned) {
       oneocrWarned = true
       dialog.showMessageBox({
@@ -2833,9 +2885,12 @@ app.whenReady().then(async () => {
         await startOcrHelper(ocrHelperExePath(), oneocrDir)
         cooldownOcrAvailable = (getEngine() === 'ONEOCR')
         try { windows.main?.webContents.send('ocr_engine', getEngine()) } catch {}
-      } catch {}
+      } catch (e) {
+        logError('ONEOCR', 'preload start failed', e)
+      }
     }
   } catch (e) {
+    logError('ONEOCR', 'detect failed', e)
     cooldownOcrAvailable = false
   }
 

@@ -509,36 +509,76 @@ internal static class Program
         return PairCooldowns(lines, candidates);
     }
 
-    // 줄 리스트 위→아래: 상태줄(쿨다운/준비/타이머)을 직전 한글 이름줄과 페어링 → "이름=초|...".
-    // 한글 줄만 이름으로 인정(아이콘 배지의 숫자/기호 junk 가 이름을 덮지 않게).
+    // 줄 리스트 위→아래: 상태줄(쿨다운/준비/접근/작동/타이머)을 직전 한글 이름줄과 페어링 → "이름=초|...".
+    // 쿨타임이 다 돌아간 스트라타젬은 상태줄 대신 방향키만 표시되므로,
+    // 스트라타젬 HUD("스트라타젬" 헤더 포함) 안에서 후보 이름이 쿨다운/접근/작동 줄 없이
+    // 다음 후보 이름이나 리스트 끝으로 넘어가면 사용 가능(=0)으로 보고한다.
     private static string PairCooldowns(List<string> lines, string[] candidates)
     {
         var results = new List<string>();
+        bool hasStratHeader = lines.Any(l => (l ?? "").Contains("스트라타젬"));
         string? lastName = null;
+        string? lastMatchedStrict = null; // 0.7 이상 확실히 매칭된 후보 (암묵적 준비=0 판정용)
+        var emitted = new HashSet<string>();
+
+        void FlushImplicitReady()
+        {
+            if (hasStratHeader && lastMatchedStrict != null && !emitted.Contains(lastMatchedStrict))
+            {
+                results.Add(lastMatchedStrict + "=0");
+                emitted.Add(lastMatchedStrict);
+            }
+            lastName = null;
+            lastMatchedStrict = null;
+        }
+
         foreach (var raw in lines)
         {
             string t = (raw ?? "").Trim();
             if (t.Length == 0) continue;
-            // 상태줄 분류. "접근 중 T-MM:SS"(콜인/도착 중)는 쿨타임이 아니므로 제외, "쿨다운"만 적용.
+            // 상태줄 분류. "접근 중"(콜인/도착 중)과 "작동 중"(손에 들고 있음)은 이름만 소비하고 0을 내지 않는다.
             bool isApproaching = t.Contains("접근");
+            bool isActive = t.Contains("작동");
             bool isReady = t.Contains("준비");
             bool hasTimer = t.Contains("T-") || Regex.IsMatch(t, @"\d{1,2}\s*[:：]\s*\d{2}");
-            bool isCooldown = !isApproaching && !isReady && (t.Contains("쿨다운") || hasTimer);
-            if (isApproaching || isReady || isCooldown)
+            bool isCooldown = !isApproaching && !isActive && !isReady && (t.Contains("쿨다운") || hasTimer);
+            if (isApproaching || isActive || isReady || isCooldown)
             {
                 if (lastName != null)
                 {
-                    // 접근 중은 이름만 소비하고 결과에 넣지 않음(쿨타임 미적용).
                     if (isCooldown || isReady)
                     {
                         string? matched = BestMatch(lastName, candidates, 0.5);
-                        if (matched != null) results.Add(matched + "=" + (isReady ? 0 : ParseTimerSeconds(t)));
+                        if (matched != null && !emitted.Contains(matched))
+                        {
+                            results.Add(matched + "=" + (isReady ? 0 : ParseTimerSeconds(t)));
+                            emitted.Add(matched);
+                        }
                     }
                     lastName = null;
+                    lastMatchedStrict = null;
                 }
             }
-            else if (Regex.IsMatch(t, "[가-힣]")) lastName = t;
+            else if (Regex.IsMatch(t, "[가-힣]"))
+            {
+                string? strict = BestMatch(t, candidates, 0.7);
+                if (strict != null)
+                {
+                    // 직전 후보 이름이 상태줄 없이 새 후보 이름으로 넘어감 → 직전 항목은 쿨타임 완료(=0)!
+                    FlushImplicitReady();
+                    lastName = t;
+                    lastMatchedStrict = strict;
+                }
+                else if (lastName == null)
+                {
+                    // 아직 대기 중인 후보가 없을 때만 일반 한글 줄을 보조 lastName 으로 보관(기존 0.5 매칭 호환).
+                    // 단, "스트라타젬" 헤더나 임무 문구 등이 직전 후보를 덮어쓰지 않도록 한다.
+                    if (!t.Contains("스트라타젬")) lastName = t;
+                }
+            }
         }
+        // 리스트 맨 끝까지 상태줄 없이 남은 후보 이름도 쿨타임 완료(=0)로 처리.
+        FlushImplicitReady();
         return string.Join("|", results);
     }
 

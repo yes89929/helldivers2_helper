@@ -51,6 +51,7 @@ export async function scanCurrentLoadoutPanel({
   ocrTab,
   shouldStop = () => false,
   onProgress = () => {},
+  onLog = () => {},
   settleMs = 200,
 }) {
   const tabs = []
@@ -58,16 +59,23 @@ export async function scanCurrentLoadoutPanel({
   const flat = []
   const rawSequence = [] // [{ tabLabel, value, isReal }] — 단일 패스 순서 보존
   const seen = new Set()
+  let startName0 = null  // 첫 인식 행의 0열 항목 (수직 래핑 종료 기준)
+  let prevName0 = null   // 직전 행의 0열 항목 (하단 경계 정지 종료 기준)
   let b01SeenCount = 0
   let consecutiveMisses = 0
   let lastTabLabel = ''
   let aborted = false
+  let stopReason = 'max-rows'
+  let dummyCount = 0
 
   const useCanonical = Array.isArray(canonicalTabs) && canonicalTabs.length > 0 && tabOfItem instanceof Map
   const pushToTab = (tabLabel, value, isReal) => {
     rawSequence.push({ tabLabel: tabLabel || lastTabLabel || 'default', value, isReal })
     if (isReal) flat.push(value)
+    else dummyCount++
   }
+
+  onLog('INFO', 'scan start', { mode, cols, tabKind, useCanonical, settleMs, candidates: candidates?.length || 0 })
 
   // 1) C → Z로 현재 탭 0행으로 리셋 (스크롤 밖 커서도 화면 안으로 불러옴).
   await tap('tabNext')
@@ -76,11 +84,12 @@ export async function scanCurrentLoadoutPanel({
   await sleep(settleMs + 80)
 
   // 2) 노란 테두리로 열 확인 후 0열 정렬.
-  await ensureColZero({ mode, cols, tap, sleep, ocrCol, settleMs })
+  const colZeroOk = await ensureColZero({ mode, cols, tap, sleep, ocrCol, settleMs })
+  onLog('INFO', 'ensureColZero', { ok: colZeroOk })
 
   // 3) 전체 세로 목록을 단 1사이클만 순회.
   for (let r = 0; r < MAX_ROWS; r++) {
-    if (shouldStop()) { aborted = true; break }
+    if (shouldStop()) { aborted = true; stopReason = 'aborted-top'; break }
 
     const tabRaw = useCanonical ? '' : ((await ocrTab?.(tabKind)) || '')
     const tabLabel = tabRaw || lastTabLabel || 'default'
@@ -89,7 +98,8 @@ export async function scanCurrentLoadoutPanel({
     const name0Raw = await readItemWithRetry(ocrItem, candidates, sleep)
     if (!name0Raw) {
       consecutiveMisses++
-      if (consecutiveMisses >= 3) break
+      onLog('WARN', 'col0 ocr null', { r, consecutiveMisses })
+      if (consecutiveMisses >= 3) { stopReason = 'consecutive-misses'; break }
       await tap('down')
       await sleep(settleMs)
       continue
@@ -101,25 +111,37 @@ export async function scanCurrentLoadoutPanel({
       // B-01 전술은 동일 이름 변형이 4칸(1+3 더미) 연속될 수 있으므로 최대 4칸까지 더미로 유지하며 계속 진행.
       if (name0 === 'B-01 전술' && b01SeenCount < 4) {
         b01SeenCount++
+        onLog('INFO', 'cell', { r, c: 0, raw: name0Raw, mapped: name0, kind: 'b01-dummy', b01SeenCount })
         pushToTab(tabLabel, '__dummy__', false)
+      } else if ((startName0 && name0 === startName0) || (prevName0 && name0 === prevName0)) {
+        stopReason = name0 === startName0 ? 'wrap-to-start' : 'bottom-boundary'
+        onLog('INFO', 'stop', { r, c: 0, raw: name0Raw, mapped: name0, stopReason, startName0, prevName0 })
+        break // 수직 래핑(첫 행 복귀) 또는 아래 경계(동일 행 정지) → 1사이클 완료!
       } else {
-        break // 아래 경계(동일 행) 또는 수직 래핑(첫 행 복귀) → 1사이클 완료!
+        // 목록 중간의 미등록 신무기가 기존 이름과 오인식 매칭된 경우(예: AR-23L → AR-23C)
+        // 스캔을 조기 종료하지 않고 더미 칸으로 유지한 채 다음 칸/행으로 계속 진행한다.
+        onLog('WARN', 'cell', { r, c: 0, raw: name0Raw, mapped: name0, kind: 'mid-list-dup-dummy' })
+        pushToTab(tabLabel, '__dummy__', false)
       }
     } else {
+      if (startName0 === null) startName0 = name0
+      prevName0 = name0
       if (name0 === 'B-01 전술') b01SeenCount++
       seen.add(name0)
+      onLog('INFO', 'cell', { r, c: 0, raw: name0Raw, mapped: name0, kind: 'real', count: flat.length + 1 })
       pushToTab(tabLabel, name0, true)
     }
 
     let curCol = 0
     for (let c = 1; c < cols; c++) {
-      if (shouldStop()) { aborted = true; break }
+      if (shouldStop()) { aborted = true; stopReason = 'aborted-col'; break }
       await tap('right')
       await sleep(settleMs)
 
       const detCol = await ocrCol(mode)
       if (detCol !== null && detCol !== c) {
         // 불완전 행 끝: 벽에 막혔거나 0열로 래핑됨.
+        onLog('INFO', 'row-end', { r, expectedCol: c, detCol })
         curCol = detCol
         break
       }
@@ -127,6 +149,7 @@ export async function scanCurrentLoadoutPanel({
 
       const nmRaw = await readItemWithRetry(ocrItem, candidates, sleep)
       if (!nmRaw) {
+        onLog('WARN', 'cell', { r, c, detCol, kind: 'ocr-null-dummy' })
         pushToTab(tabLabel, '__dummy__', false)
         continue
       }
@@ -134,10 +157,12 @@ export async function scanCurrentLoadoutPanel({
       if (seen.has(nm)) {
         // 노란 테두리는 옆 칸(c)으로 실제 이동했는데 이름이 동일 → 변형 더미 칸(예: B-01 전술).
         if (nm === 'B-01 전술') b01SeenCount++
+        onLog('WARN', 'cell', { r, c, detCol, raw: nmRaw, mapped: nm, kind: nm === 'B-01 전술' ? 'b01-dummy' : 'dup-dummy' })
         pushToTab(tabLabel, '__dummy__', false)
       } else {
         if (nm === 'B-01 전술') b01SeenCount++
         seen.add(nm)
+        onLog('INFO', 'cell', { r, c, detCol, raw: nmRaw, mapped: nm, kind: 'real', count: flat.length + 1 })
         pushToTab(tabLabel, nm, true)
       }
     }
@@ -147,7 +172,7 @@ export async function scanCurrentLoadoutPanel({
     // 0열로 복귀한 뒤 아래로 이동 (불완전 행 스냅 꼬임 방지).
     // 3열/4열에서 curCol >= 2 이면 D 1번으로 같은 행 0열 래핑 (A 반복 대비 시간 단축).
     if (curCol >= 2) {
-      if (shouldStop()) { aborted = true; break }
+      if (shouldStop()) { aborted = true; stopReason = 'aborted-wrap'; break }
       await tap('right')
       await sleep(settleMs)
       let wrappedCol = await ocrCol(mode)
@@ -155,6 +180,7 @@ export async function scanCurrentLoadoutPanel({
         await sleep(80)
         wrappedCol = await ocrCol(mode)
       }
+      onLog('INFO', 'right-wrap', { r, fromCol: curCol, wrappedCol })
       if (wrappedCol === 0) {
         curCol = 0
       } else if (wrappedCol !== null) {
@@ -162,7 +188,7 @@ export async function scanCurrentLoadoutPanel({
       }
     }
     while (curCol > 0) {
-      if (shouldStop()) { aborted = true; break }
+      if (shouldStop()) { aborted = true; stopReason = 'aborted-left'; break }
       await tap('left')
       await sleep(settleMs)
       curCol--
@@ -210,5 +236,13 @@ export async function scanCurrentLoadoutPanel({
     }
   }
 
-  return { cols, tabs, items: itemsByTab, flat, aborted }
+  onLog('INFO', 'scan done', {
+    aborted,
+    stopReason,
+    flatCount: flat.length,
+    dummyCount,
+    tabs: tabs.map((t) => ({ tab: t, len: itemsByTab[t].length })),
+  })
+
+  return { cols, tabs, items: itemsByTab, flat, aborted, stopReason }
 }

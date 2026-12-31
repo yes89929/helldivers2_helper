@@ -84,10 +84,14 @@ async function moveToTarget(cur, target, ctx, tap, sleep, settleMs) {
 }
 
 // 한 슬롯 처리 (레퍼런스 ExecuteAutoSelection PATH A, index 0-3, Program.cs:1467-1489).
-async function executeEquipmentSlot(slot, targetName, disabled, scannedSlot, tap, ocr, sleep, settleMs) {
+async function executeEquipmentSlot(slot, targetName, disabled, scannedSlot, tap, ocr, sleep, settleMs, onLog = () => {}) {
+  const useScanned = !!(scannedSlot && Array.isArray(scannedSlot.tabs) && scannedSlot.tabs.length > 0 && scannedSlot.items)
   const ctx = buildEquipmentItemMap(slot, disabled, scannedSlot)
   const target = ctx.itemMap.get(targetName)
-  if (!target) return // 대상이 미보유/미존재 → 스킵
+  if (!target) {
+    onLog('WARN', 'skip slot: target not in map', { slot, targetName, useScanned })
+    return // 대상이 미보유/미존재 → 스킵
+  }
 
   // OCR로 현재 장착 항목 감지 (3회 재시도, 150ms)
   const candidates = ocrCandidates(slot)
@@ -102,14 +106,19 @@ async function executeEquipmentSlot(slot, targetName, disabled, scannedSlot, tap
   if (currentName) {
     const cur = ctx.itemMap.get(currentName)
     if (cur) {
+      onLog('INFO', 'move equipment', { slot, useScanned, currentName, cur, targetName, target, totalTabs: ctx.totalTabs, colCount: ctx.colCount })
       await moveToTarget({ group: cur.group, row: cur.row, col: cur.col }, target, ctx, tap, sleep, settleMs)
+    } else {
+      onLog('WARN', 'skip slot: current item not in map', { slot, currentName, targetName, useScanned })
     }
+  } else {
+    onLog('WARN', 'skip slot: ocr failed', { slot, targetName, useScanned })
   }
 }
 
 // 장비 자동 장착 엔트리 (레퍼런스 RunAutoSelection 의 장비 파트, Program.cs:1334-1372).
 // equipment = { armor, primary, secondary, throwable } : 각 슬롯에 장착할 이름 또는 null.
-export async function runEquipmentAutoSelect({ equipment, disabled, scannedGrid = null, tap, ocr, sleep, settleMs = 250 }) {
+export async function runEquipmentAutoSelect({ equipment, disabled, scannedGrid = null, tap, ocr, sleep, settleMs = 250, onLog = () => {} }) {
   equipment = equipment || {}
   if (!EQUIPMENT_SLOTS.some((s) => equipment[s])) return
 
@@ -127,7 +136,7 @@ export async function runEquipmentAutoSelect({ equipment, disabled, scannedGrid 
     while (gearC > tc) { await tap('left'); gearC-- }
 
     await tap('select') // Space: 해당 슬롯 선택 서브패널 열기
-    await executeEquipmentSlot(slot, equipment[slot], disabled, scannedGrid?.[slot] || null, tap, ocr, sleep, settleMs)
+    await executeEquipmentSlot(slot, equipment[slot], disabled, scannedGrid?.[slot] || null, tap, ocr, sleep, settleMs, onLog)
     await tap('back') // Escape: 서브패널 닫기
     await sleep(settleMs)
   }

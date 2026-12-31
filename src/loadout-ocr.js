@@ -10,7 +10,12 @@ let readyPromise = null
 let readyResolve = null
 let buffer = ''
 let engine = null // 'ONEOCR' | 'WINMEDIA' | null
+let ocrLog = () => {}
 const queue = [] // [{ resolve, timer }]
+
+export function setOcrLogger(fn) {
+  ocrLog = typeof fn === 'function' ? fn : () => {}
+}
 
 const CALL_TIMEOUT_MS = 6000
 
@@ -18,12 +23,21 @@ const CALL_TIMEOUT_MS = 6000
 export function startOcrHelper(exePath, oneocrDir) {
   if (proc) return readyPromise
   readyPromise = new Promise((resolve) => { readyResolve = resolve })
+  ocrLog('INFO', 'OCR helper starting', { exePath, oneocrDir: oneocrDir || '' })
   try {
     proc = spawn(exePath, [oneocrDir || ''], { windowsHide: true })
   } catch (e) {
+    ocrLog('ERROR', 'OCR helper spawn failed', e?.message || String(e))
     proc = null
     readyResolve?.(false)
     return readyPromise
+  }
+  if (proc.stderr) {
+    proc.stderr.setEncoding('utf8')
+    proc.stderr.on('data', (chunk) => {
+      const msg = String(chunk).trim()
+      if (msg) ocrLog('WARN', 'OCR helper stderr', msg)
+    })
   }
   proc.stdout.setEncoding('utf8')
   proc.stdout.on('data', (chunk) => {
@@ -35,8 +49,15 @@ export function startOcrHelper(exePath, oneocrDir) {
       if (readyResolve) {
         // 첫 줄: "READY ONEOCR" / "READY WINMEDIA" / "NO_OCR"
         const parts = line.split(' ')
-        if (parts[0] === 'READY') { engine = parts[1] || 'WINMEDIA'; readyResolve(true) }
-        else { engine = null; readyResolve(false) }
+        if (parts[0] === 'READY') {
+          engine = parts[1] || 'WINMEDIA'
+          ocrLog('INFO', 'OCR helper ready', { engine })
+          readyResolve(true)
+        } else {
+          engine = null
+          ocrLog('ERROR', 'OCR helper unavailable', { line })
+          readyResolve(false)
+        }
         readyResolve = null
         continue
       }
@@ -47,7 +68,8 @@ export function startOcrHelper(exePath, oneocrDir) {
       }
     }
   })
-  const cleanup = () => {
+  const cleanup = (code, signal) => {
+    ocrLog('WARN', 'OCR helper exited', { code: code ?? null, signal: signal ?? null, pending: queue.length })
     proc = null
     engine = null
     if (readyResolve) { readyResolve(false); readyResolve = null }
@@ -55,7 +77,10 @@ export function startOcrHelper(exePath, oneocrDir) {
     buffer = ''
   }
   proc.on('exit', cleanup)
-  proc.on('error', cleanup)
+  proc.on('error', (err) => {
+    ocrLog('ERROR', 'OCR helper process error', err?.message || String(err))
+    cleanup(null, null)
+  })
   proc.stdin.on('error', () => {})
   return readyPromise
 }
@@ -75,6 +100,7 @@ function sendOcrCommand(payload, timeoutMs = CALL_TIMEOUT_MS) {
     const timer = setTimeout(() => {
       const i = queue.findIndex((j) => j.timer === timer)
       if (i !== -1) queue.splice(i, 1)
+      ocrLog('WARN', 'OCR command timeout', { cmd: String(payload).split('\t')[0].slice(0, 32), timeoutMs })
       resolve(null)
     }, timeoutMs)
     queue.push({ resolve, timer })
