@@ -112,7 +112,9 @@ export const STRATAGEM_NAMES_KR = {
   "LAS-44 Nova": "노바",
   "Solo Silo": "솔로 사일로",
   "Expendable Napalm": "일회성 네이팜",
-  "Speargun": "작살총"
+  "Speargun": "작살총",
+  "Buzzard Napalm Barrage": "버자드 네이팜 폭격",
+  "Buzzard Mini-Nuke Strike": "버자드 소형 핵 타격"
 }
 
 export const STRATAGEM_CODES = {

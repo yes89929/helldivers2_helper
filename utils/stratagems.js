@@ -836,6 +836,24 @@ export const GENERAL_STRATEGEMS = [
     type: 'general',
     index: 12
   },
+  {
+    name: 'Buzzard Napalm Barrage',
+    keys: ['up', 'left', 'left', 'right', 'down', 'down'],
+    icon: '/stratagems/Hangar/Buzzard Napalm Barrage.svg',
+    cooldown: 1000 * 45,
+    takedown: 1000 * 10,
+    type: 'general',
+    index: 13
+  },
+  {
+    name: 'Buzzard Mini-Nuke Strike',
+    keys: ['up', 'left', 'down', 'down', 'up', 'up'],
+    icon: '/stratagems/Hangar/Buzzard Mini Nuke Strike.svg',
+    cooldown: 1000 * 45,
+    takedown: 1000 * 10,
+    type: 'general',
+    index: 14
+  },
 ];
 
 export const CONTROL_GROUP = [
