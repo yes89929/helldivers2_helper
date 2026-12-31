@@ -241,6 +241,7 @@ ipcRenderer.on('keybinds', v => {
       transform: scale(.8);
       .icon {
         height: 30vh;
+        width: auto;
         opacity: .3;
         &.canuse {
           opacity: 1;
@@ -253,8 +254,11 @@ ipcRenderer.on('keybinds', v => {
         // 포커스 표시는 테두리/배경만으로 충분하다.
       }
       .cooldown {
+        height: 30vh;
+        width: auto;
         opacity: 1;
         position: absolute;
+        object-fit: contain;
       }
       .cdtimer {
         position: absolute;
@@ -294,7 +298,8 @@ ipcRenderer.on('keybinds', v => {
     &.cinematic {
       bottom: 5vh;
       .stratagem {
-        .icon {
+        .icon,
+        .cooldown {
           height: 20vh;
         }
         .rotatekey {
